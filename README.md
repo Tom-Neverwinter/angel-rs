@@ -26,6 +26,10 @@ Its **Cards** tab manages Quest of D's cards per player: the cards you own (from
 cabinet's payouts after a game) and the deck of up to 35 on the emulated deck reader. Point Settings at your
 own `project_d.xbe` and press *Build card list*; the list is read from your copy of the game and never shipped.
 
+Its **IC card** tab edits a player's saved IC card (the emulator's card file): character name, uses left,
+gold, rank and rank points. The card's encryption keys are read from your own `project_d.xbe`; each save keeps
+the old file as a `.bak`. Level and EXP are not on the card.
+
 ## Layout
 
 | Path | What |

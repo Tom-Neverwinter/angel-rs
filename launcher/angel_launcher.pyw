@@ -16,6 +16,7 @@ from pathlib import Path
 from tkinter import filedialog, simpledialog, ttk
 
 import qod_cards
+import qod_icard
 
 APP = "ANGEL Launcher"
 CFG_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "angel-launcher"
@@ -216,6 +217,7 @@ class Launcher(tk.Tk):
             self.logs[name] = t
         tabs.add(self._cards_tab(tabs), text="Cards")
         tabs.add(self._settings_tab(tabs), text="Settings")
+        tabs.add(self._icard_tab(tabs), text="IC card")
         if missing(self.s, [k for k, *_ in FIELDS if k not in OPTIONAL]):
             tabs.select(4)
             self.say("Fill in the settings to get started.")
@@ -245,6 +247,77 @@ class Launcher(tk.Tk):
                        "The server is built and run with cargo, so the first start takes a minute.").grid(
             row=len(FIELDS) + 2, column=0, columnspan=3, sticky="w", pady=(14, 0))
         return f
+
+    def _icard_tab(self, parent):
+        f = ttk.Frame(parent, style="Card.TFrame", padding=16)
+        top = ttk.Frame(f, style="Card.TFrame")
+        top.pack(fill="x")
+        ttk.Label(top, text="Card file", style="Card.TLabel").pack(side="left")
+        self.icard_file = ttk.Combobox(top, width=50, postcommand=self.icard_list)
+        self.icard_file.pack(side="left", padx=8, fill="x", expand=True)
+        ttk.Button(top, text="Browse…", command=self.icard_browse).pack(side="left")
+        ttk.Button(top, text="Open", command=self.icard_open).pack(side="left", padx=(8, 0))
+        form = ttk.Frame(f, style="Card.TFrame")
+        form.pack(fill="x", pady=(14, 0))
+        self.icard_vars = {}
+        for i, (key, label) in enumerate((("name", "Character name (up to 7 full-width)"),
+                                          ("uses_left", f"Uses left (1..{qod_icard.MAX_USES})"),
+                                          ("gold", "Gold"), ("dani", "Rank (段位; 0 = 十級, 10th kyu)"),
+                                          ("dani_point", "Rank points"))):
+            ttk.Label(form, text=label, style="Card.TLabel").grid(row=i, column=0, sticky="w", pady=4, padx=(0, 12))
+            v = tk.StringVar()
+            ttk.Entry(form, textvariable=v, width=24).grid(row=i, column=1, sticky="w", pady=4)
+            self.icard_vars[key] = v
+        ttk.Button(f, text="Save card", command=self.icard_save).pack(anchor="w", pady=(12, 0))
+        ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
+                  text="Take the card out of the emulator (Card In again) or close it first: the emulator saves "
+                       "the card when it comes out, over any edit made meanwhile. Each save keeps the old file "
+                       "as .bak beside it. Level and EXP are not on the card: they last one game.\n"
+                       "The card's keys are read from the game program set in Settings.").pack(anchor="w", pady=(12, 0))
+        self.icard = None
+        return f
+
+    def icard_list(self):
+        folder = Path(self.s["xemu"]).parent / "cards" if self.s.get("xemu") else None
+        self.icard_file["values"] = sorted(str(p) for p in folder.glob("*.bin")) if folder and folder.is_dir() else []
+
+    def icard_browse(self):
+        p = filedialog.askopenfilename(filetypes=[("IC card", "*.bin"), ("All files", "*")])
+        if p:
+            self.icard_file.set(str(Path(p)))
+            self.icard_open()
+
+    def icard_open(self):
+        try:
+            if missing(self.s, ["game_xbe"]):
+                raise ValueError("Set the game program (project_d.xbe) in Settings first.")
+            c = qod_icard.Card(self.icard_file.get(), qod_icard.keys_from_xbe(self.s["game_xbe"]))
+        except (ValueError, OSError) as e:
+            self.say(str(e))
+            return
+        self.icard = c
+        values = dict(name=c.name, uses_left=qod_icard.MAX_USES - c.get("plays_used"), gold=c.get("gold"),
+                      dani=c.get("dani"), dani_point=c.get("dani_point"))
+        for k, v in values.items():
+            self.icard_vars[k].set(str(v))
+        self.say(f"Opened {c.path.name}.")
+
+    def icard_save(self):
+        c = self.icard
+        if c is None:
+            self.say("Open a card first.")
+            return
+        try:
+            v = {k: var.get().strip() for k, var in self.icard_vars.items()}
+            c.name = v["name"]
+            c.set("plays_used", qod_icard.MAX_USES - int(v["uses_left"]))
+            for k in ("gold", "dani", "dani_point"):
+                c.set(k, int(v[k]))
+            backup = c.save()
+        except (ValueError, OSError) as e:
+            self.say(f"Not saved: {e}")
+            return
+        self.say(f"Saved {c.path.name} (old copy: {backup.name}).")
 
     def _cards_tab(self, parent):
         f = ttk.Frame(parent, style="Card.TFrame", padding=16)
