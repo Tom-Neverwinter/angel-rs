@@ -136,6 +136,31 @@ fn answer_game(s: &mut TcpStream, req: &[u8], dfi: bool, server_ip: Ipv4Addr) {
     crate::log!("http: answered: {reply}");
 }
 
+/// Seat status between the store's cabinets: uploads are kept, a monitor's download gets them all.
+fn answer_seats(s: &mut TcpStream, req: &[u8]) {
+    let body = req.windows(4).position(|w| w == b"\r\n\r\n").map_or(&req[..0], |e| &req[e + 4..]);
+    let Some(fields) = crate::netdata::parse_body(body, false) else { return };
+    let reply = if req.starts_with(b"POST /cgi-bin/upload.cgi") {
+        if !crate::vacant::upload(&fields) {
+            crate::log!("http: upload.cgi: not a seat status");
+        }
+        String::new()
+    } else {
+        let Some(r) = crate::vacant::download(&fields) else {
+            crate::log!("http: download.cgi: no answer for this command yet");
+            return;
+        };
+        crate::log!("http: answered seats: {r}");
+        r
+    };
+    let bytes = crate::netdata::to_bytes(&reply);
+    let head = format!(
+        "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        bytes.len()
+    );
+    let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(&bytes));
+}
+
 pub fn serve(listener: TcpListener, server_ip: Ipv4Addr) {
     for conn in listener.incoming() {
         let Ok(mut s) = conn else { continue };
@@ -148,8 +173,12 @@ pub fn serve(listener: TcpListener, server_ip: Ipv4Addr) {
             answer_game(&mut s, &req, dfi, server_ip);
             continue;
         }
+        if req.starts_with(b"POST /cgi-bin/upload.cgi") || req.starts_with(b"POST /cgi-bin/download.cgi") {
+            answer_seats(&mut s, &req);
+            continue;
+        }
         if !req.starts_with(b"POST /sys/servlet/PowerOn") {
-            // shortcut: other requests (upload.cgi, billing) get no answer yet; reply once their shape is known.
+            // shortcut: other requests (billing) get no answer yet; reply once their shape is known.
             continue;
         }
         let reply = power_on_reply(server_ip, SystemTime::now());

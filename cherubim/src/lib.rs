@@ -10,6 +10,7 @@ pub mod dns;
 pub mod http;
 pub mod logging;
 pub mod netdata;
+pub mod vacant;
 
 use angel_proto::config::Config;
 use angel_proto::cript;

@@ -4,7 +4,7 @@ use std::net::{Ipv4Addr, UdpSocket};
 use cherubim::log;
 use std::process::ExitCode;
 
-const USAGE: &str = "usage: cherubim --ip <server IPv4> [--config .angel_cherubim] [--port 30010] [--client-port 30051] [--log cherubim.log] [--utc-offset minutes]";
+const USAGE: &str = "usage: cherubim --ip <server IPv4> [--config .angel_cherubim] [--port 30010] [--client-port 30051] [--log cherubim.log] [--utc-offset minutes] [--pr players_pr.txt]";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -21,6 +21,9 @@ fn main() -> ExitCode {
             }),
             "--config" => val().map(|v| config = v),
             "--log" => val().map(|v| log = v),
+            "--pr" => val().map(|v| {
+                let _ = cherubim::netdata::PR_FILE.set(v.into());
+            }),
             "--utc-offset" => val().and_then(|v| {
                 v.parse().map(|v| utc_offset = v).map_err(|e| e.to_string())
             }),

@@ -14,6 +14,28 @@
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
+use std::path::PathBuf;
+use std::sync::OnceLock;
+
+/// Players' profile texts (`pr`), shown to party members: a file of `<name>\t<text>` lines,
+/// both Shift-JIS, read at each game start so edits apply at once. The game never sends a PR
+/// and does not keep one on the card: the server is where it lives.
+pub static PR_FILE: OnceLock<PathBuf> = OnceLock::new();
+/// The longest PR the game shows: 15 full-width characters.
+const PR_MAX: usize = 30;
+
+/// The PR kept for a character (its name as the game's bytes), %-encoded, or NODATA.
+fn pr_for(name: &[u8], file: &[u8]) -> String {
+    let text = file.split(|&b| b == b'\n').find_map(|line| {
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        let tab = line.iter().position(|&b| b == b'\t')?;
+        (&line[..tab] == name).then(|| &line[tab + 1..])
+    });
+    match text {
+        Some(t) if !t.is_empty() => t[..t.len().min(PR_MAX)].iter().map(|b| format!("%{b:02X}")).collect(),
+        _ => "NODATA".to_string(),
+    }
+}
 
 /// Rows in a ranking reply.
 const RANK_ROWS: usize = 20;
@@ -110,12 +132,17 @@ pub fn reply(req: &HashMap<String, String>, cherubim: Ipv4Addr) -> Option<String
             z = list("0d"),
             n = list("NODATAd")
         ),
-        // A card starting a game: its own name back, no D.NET profile or guild.
+        // A card starting a game: its own name back and its PR; no D.NET user or guild (-1:
+        // with an id the game would keep the name, NODATA and all, on the card).
         "NetDataStart" => format!(
-            "&card_id={}&character_name={}&pr=NODATA&my_place_id={}&user_id=0&user_name=NODATA\
-             &guild_name=NODATA&guild_id=0&guild_emblem=-1&guild_chat=NODATA{}",
+            "&card_id={}&character_name={}&pr={}&my_place_id={}&user_id=-1&user_name=NODATA\
+             &guild_name=NODATA&guild_id=-1&guild_emblem=-1&guild_chat=NODATA{}",
             req.get("card_id").map_or("0", |v| v.as_str()),
             req.get("character_name").map_or("NODATA", |v| v.as_str()),
+            pr_for(
+                &to_bytes(req.get("character_name").map_or("", |v| v.as_str())),
+                &PR_FILE.get().and_then(|p| std::fs::read(p).ok()).unwrap_or_default()
+            ),
             req.get("place_id").map_or("0", |v| v.as_str()),
             sync_echo(req)
         ),
@@ -160,6 +187,17 @@ LEn0Sy0vDkotLE0tLlErgtDxmSm2lpZqaTmJ6bYGALOIEXs=", true).unwrap();
         assert!(r.starts_with("command=NetDataStartResponse&request_id=5&status=0&"), "{r}");
         assert!(r.contains("&db_item_send_counter=8&") && r.contains("&my_place_id=9&"), "{r}");
         assert!(r.contains("&db_send_item_id=-1d-1d-1d&") && r.ends_with("&event_data=0"), "{r}");
+    }
+
+    #[test]
+    fn pr_is_looked_up_by_name() {
+        let file = b"\x82\xa0\t\x82\xa2\x82\xa4\r\nother\t\nlong\t0123456789012345678901234567890123\n";
+        assert_eq!(pr_for(b"\x82\xa0", file), "%82%A2%82%A4");
+        assert_eq!(pr_for(b"other", file), "NODATA");
+        assert_eq!(pr_for(b"nobody", file), "NODATA");
+        assert_eq!(pr_for(b"long", file).len(), 3 * PR_MAX);
+        let r = reply(&form("command=NetDataStartRequest&request_id=5&character_name=x"), Ipv4Addr::LOCALHOST).unwrap();
+        assert!(r.contains("&pr=NODATA&") && r.contains("&user_id=-1&") && r.contains("&guild_id=-1&"), "{r}");
     }
 
     #[test]

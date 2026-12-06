@@ -22,6 +22,7 @@ APP = "ANGEL Launcher"
 CFG_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "angel-launcher"
 CFG_FILE = CFG_DIR / "settings.json"
 SERVER_LOG = CFG_DIR / "server.log"
+PR_FILE = CFG_DIR / "players_pr.txt"  # each character's PR, sent by the server at every game start
 REPO = Path(__file__).resolve().parent.parent
 
 # (key, label, kind, default)
@@ -64,7 +65,7 @@ def server_cmd(s):
     offset = int(time.localtime().tm_gmtoff // 60)
     return ["cargo", "run", "--release", "-p", "cherubim", "--",
             "--ip", s["server_ip"], "--config", s["server_config"],
-            "--log", str(SERVER_LOG), "--utc-offset", str(offset)]
+            "--log", str(SERVER_LOG), "--utc-offset", str(offset), "--pr", str(PR_FILE)]
 
 
 def xemu_cmd(s):
@@ -276,6 +277,10 @@ class Launcher(tk.Tk):
                 w = ttk.Entry(form, textvariable=v, width=18)
             w.grid(row=i % 6, column=i // 6 * 2 + 1, sticky="w", pady=4)
             self.icard_vars[key] = v
+        ttk.Label(form, text="PR (profile line party members see; kept by the server, up to 15 full-width)",
+                  style="Card.TLabel").grid(row=6, column=0, columnspan=4, sticky="w", pady=(10, 2))
+        self.icard_pr = tk.StringVar()
+        ttk.Entry(form, textvariable=self.icard_pr).grid(row=7, column=0, columnspan=4, sticky="ew")
         ttk.Button(f, text="Save card", command=self.icard_save).pack(anchor="w", pady=(12, 0))
         ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
                   text="Take the card out of the emulator (Card In again) or close it first: the emulator saves "
@@ -305,6 +310,7 @@ class Launcher(tk.Tk):
             return
         self.icard = c
         self.icard_vars["name"].set(c.name)
+        self.icard_pr.set(qod_icard.read_pr(PR_FILE).get(c.name, ""))
         self.icard_vars["uses_left"].set(str(qod_icard.MAX_USES - c.get("plays_used")))
         for k in qod_icard.FIELDS:
             if k in self.icard_vars:
@@ -320,6 +326,8 @@ class Launcher(tk.Tk):
             return
         try:
             v = {k: var.get().strip() for k, var in self.icard_vars.items()}
+            old_name = c.name
+            qod_icard.write_pr(PR_FILE, v["name"], self.icard_pr.get().strip(), old_name)
             c.name = v["name"]
             c.set("plays_used", qod_icard.MAX_USES - int(v["uses_left"]))
             for k in qod_icard.FIELDS:
@@ -593,8 +601,9 @@ class Launcher(tk.Tk):
 
 def self_check():
     s = {k: d for k, _, _, d in FIELDS}
-    assert server_cmd(s)[-8:-4] == ["--ip", "192.168.20.8", "--config", ""]
-    assert server_cmd(s)[-4:-2] == ["--log", str(SERVER_LOG)] and int(server_cmd(s)[-1]) == time.localtime().tm_gmtoff // 60
+    assert server_cmd(s)[-10:-6] == ["--ip", "192.168.20.8", "--config", ""]
+    assert server_cmd(s)[-6:-4] == ["--log", str(SERVER_LOG)] and int(server_cmd(s)[-3]) == time.localtime().tm_gmtoff // 60
+    assert server_cmd(s)[-2:] == ["--pr", str(PR_FILE)]
     assert "xemu Chihiro (xemu.exe)" in missing(s, ["xemu"])
     assert missing(s, ["server_ip"]) == []
     s.update(game="jp.img", game_en="en.img")

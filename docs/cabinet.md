@@ -134,8 +134,44 @@ cannot reach D.NET and keeps the data on the card until it can.
 Values are kept byte for byte: a character name is Shift-JIS, and the reply sends
 the same bytes back.
 
-The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
-(seat-free status between cabinets); not answered yet.
+In the Start reply, `user_id=-1` and `guild_id=-1` mean no D.NET user or guild:
+with an id the game keeps the user or guild name on the card, `NODATA` included.
+
+`pr` is the player's profile line, shown to party members: Shift-JIS, at most 15
+full-width characters, %-encoded (so at most 90 bytes on the wire). The game never
+sends it and does not keep it on the card; `NODATA` means none. angel-rs reads it per
+character name from a file (`--pr`), which the launcher's IC card tab edits.
+
+### Seat status between cabinets (`VACANT`)
+
+Plain forms over HTTP to the store server, no `Pragma: DFI`. A cabinet's test menu
+sets its start-up mode (SATELLITE, a player seat, or LIVE, a monitor screen) and
+its satellite ID.
+
+A SATELLITE posts `/cgi-bin/upload.cgi` with `command`, `request_id=0`,
+`satellite_id` and `status`, and for a seated player `job`, `dani`,
+`MultiplayType` (the play mode chosen), `character_name`, `guild_name`,
+`guild_emblem`, `floor_level`, `floor_class`, `stage_id`:
+
+| Command | When | `status` |
+|---|---|---|
+| `VACANT_ST_END` | Start-up and game end | `OFF` |
+| `VACANT_ST_START_B` | Seated, no card | `ON` |
+| `VACANT_ST_START_A` | Card read | `ON` |
+| `VACANT_ST_START_C` | Mode select | `ON` |
+| `VACANT_ST_GAME` | Each floor or stage | `GAME` |
+
+The reply's body is not read. The `x-rd2-*` request headers are diagnostics (a
+CRC-32 of the body and the previous request's sizes and timings); replies need none.
+
+A LIVE cabinet posts `/cgi-bin/download.cgi` with `command=VACANT_LV&request_id=<n>`
+about every 10 seconds and shows up to 12 seats from the reply:
+`command=VACANT_LV&request_id=<n>&n_satellites=12`, then for each seat `i`
+`status<i>` (`OFF` vacant, `ON` seated, `GAME` playing; absent = not shown) and
+`MultiplayType<i>`, `job<i>`, `dani<i>`, `character_name<i>`, `guild_name<i>`,
+`guild_emblem<i>`, `stage_id<i>`, `floor_level<i>`, `floor_class<i>`. The game keeps
+at most 128 pairs of a reply. angel-rs keeps each seat's last upload and answers
+with them. Matchmaking between seats does not use this.
 
 ## Known issues
 
@@ -146,7 +182,7 @@ The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
   with a date; 2 and 3 set the update mode on the test menu's GAME VERSION
   CONFIG page, AUTO or DVD). Unanswered, the game waits about a minute at
   start-up and carries on.
-- Billing (`/game.php`) and `upload.cgi` have no replies yet.
+- Billing (`/game.php`) has no reply yet.
 
 ## Logs
 

@@ -194,6 +194,33 @@ class Card:
         return backup
 
 
+# PR (the profile line party members see) is not on the card: the server sends it at each game
+# start from a file of "<character name>\t<PR>" lines in Shift-JIS, as the game's names are.
+PR_BYTES = 30  # 15 full-width characters
+
+
+def read_pr(path):
+    """{character name: PR} from the server's PR file (empty if there is none)."""
+    try:
+        lines = Path(path).read_bytes().decode("cp932").splitlines()
+    except FileNotFoundError:
+        return {}
+    return dict(line.split("\t", 1) for line in lines if "\t" in line)
+
+
+def write_pr(path, name, text, old_name=None):
+    """Set (or with an empty `text`, drop) a character's PR; `old_name` is dropped on a rename."""
+    if len(text.encode("cp932")) > PR_BYTES or any(c in text for c in "\t\r\n"):
+        raise ValueError("a PR is up to 15 full-width (30 half-width) characters on one line")
+    prs = read_pr(path)
+    prs.pop(old_name, None)
+    prs.pop(name, None)
+    if text:
+        prs[name] = text
+    Path(path).parent.mkdir(parents=True, exist_ok=True)
+    Path(path).write_bytes("".join(f"{n}\t{t}\r\n" for n, t in prs.items()).encode("cp932"))
+
+
 def self_check():
     import tempfile
 
@@ -249,6 +276,22 @@ def self_check():
             raise AssertionError("saved over a newer file")
         except ValueError:
             pass
+
+        pr = Path(tmp) / "server" / "players_pr.txt"
+        assert read_pr(pr) == {}
+        write_pr(pr, "ああ", "よろしく")
+        write_pr(pr, "bob", "hi")
+        write_pr(pr, "てすと", "よろしく！", old_name="ああ")
+        assert read_pr(pr) == {"bob": "hi", "てすと": "よろしく！"}
+        assert pr.read_bytes().startswith(b"bob\thi\r\n") and "てすと".encode("cp932") in pr.read_bytes()
+        write_pr(pr, "bob", "")
+        assert read_pr(pr) == {"てすと": "よろしく！"}
+        for bad in ("あ" * 16, "a\tb"):
+            try:
+                write_pr(pr, "x", bad)
+                raise AssertionError(bad)
+            except ValueError:
+                pass
     print("ok")
 
 
