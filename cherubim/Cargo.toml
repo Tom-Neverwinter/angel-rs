@@ -1,0 +1,7 @@
+[package]
+name = "cherubim"
+version = "0.1.0"
+edition = "2024"
+
+[dependencies]
+angel-proto = { version = "0.1.0", path = "../angel-proto" }

@@ -4,19 +4,31 @@ A clean Rust reimplementation of **A.N.G.E.L.**, SEGA-AM2's in-store network ser
 
 Each Quest of D arcade had a small Linux server. The cabinets logged in to it, got matched, and ran co-op dungeons through it. Those servers are long gone. This project rebuilds them so the game can be played on emulated or real hardware.
 
-**Status: early.** Only the shared wire layer exists so far. Nothing talks to a cabinet yet.
+**Status: early.** The wire layer and the login server (Cherubim) work and are tested over real UDP. Not yet tested against a real or emulated cabinet.
+
+## Running Cherubim
+
+Write a `.angel_cherubim` config (format in [docs/protocol.md](docs/protocol.md#config-files-angel_)), then:
+
+```sh
+cargo run --release -p cherubim -- --ip <this machine's LAN IP> --config .angel_cherubim
+```
+
+It listens on UDP 30010. Point the cabinet's `cherubim.questofd.net` lookup at this machine.
 
 ## Layout
 
 | Path | What |
 |---|---|
-| `angel-proto/` | Shared wire pieces: the packet header, ANGEL's Blowfish "cript" and the `.angel_*` config reader |
+| `angel-proto/` | Shared wire pieces: the packet header and token, ANGEL's Blowfish "cript", and the `.angel_*` config reader |
+| `cherubim/` | The login / bootstrap server |
+| `docs/protocol.md` | Everything known about the protocol so far |
 | `tools/` | Python helpers for working with your own dump (see below) |
 
 ## Roadmap
 
 1. `angel-proto`: header, crypto, config ✅
-2. **Cherubim**: login / bootstrap
+2. **Cherubim**: login / bootstrap ✅ (Seraphim link and bad-word filter still to do)
 3. **Ofanim**, **Seraphim**, **Dominions**: game-server launcher, routing, matchmaking
 4. **PrjdGameServer**: the co-op dungeon instance
 5. **Virtues**: lobby, rooms, chat
@@ -32,15 +44,7 @@ Each Quest of D arcade had a small Linux server. The cabinets logged in to it, g
 
 ## Protocol notes
 
-- **Header:** every packet starts with a 16-byte big-endian header: `FlgAndLen u16`, `SeqAndCommand u16`, `FromIPAddr u32`, `SendSeq u32`, `AckSeq u32`. The low 10 bits of `FlgAndLen` are the total length, header included. Bit `0x8000` marks the reliable-UDP window. The low byte of `SeqAndCommand` is the command.
-- **Crypto:** standard Blowfish-ECB (standard P/S tables) over big-endian halves, zero-padded to 8-byte blocks.
-  - Cherubim's login reply (command `0x2d`, a 0x144-byte struct) is encrypted with the user's password, or the global `PASS` if the user has none.
-  - Inside it, the KICS token (0x6c bytes) is encrypted with the token name.
-- **Ports:** the login reply points the client at KICS on port 30050 and Dominions on port 30030.
-- **Config files:** read line by line.
-  - `;` starts a comment.
-  - All whitespace and `"` are dropped, even inside values.
-  - `KEY=value`; daemons dispatch on the key's first 4 bytes.
+See [docs/protocol.md](docs/protocol.md).
 
 ## What is *not* in this repo
 
