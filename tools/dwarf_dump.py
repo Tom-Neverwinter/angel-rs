@@ -31,6 +31,18 @@ def tname(d, depth=0):
     if n: return n
     return {'DW_TAG_structure_type': 'struct <anon>', 'DW_TAG_union_type': 'union <anon>'}.get(tag, tag)
 
+def member_offset(loc):
+    """DW_AT_data_member_location: a constant, or a DW_OP_plus_uconst <ULEB128> expression."""
+    if loc is None: return 0
+    if isinstance(loc.value, int): return loc.value
+    expr = list(loc.value)
+    assert expr and expr[0] == 0x23, expr  # DW_OP_plus_uconst
+    val = shift = 0
+    for b in expr[1:]:
+        val |= (b & 0x7f) << shift; shift += 7
+        if not b & 0x80: break
+    return val
+
 seen, out, funcs, lines = set(), [], [], 0
 for cu in dw.iter_CUs():
     top = cu.get_top_DIE()
@@ -41,6 +53,11 @@ for cu in dw.iter_CUs():
     out.append(f"\n/* ===== CU {cu_name} ===== */")
     for d in top.iter_children():
         n = name(d)
+        # typedef struct { ... } Name;  -> print the anonymous struct under the typedef's name
+        if d.tag == 'DW_TAG_typedef' and 'DW_AT_type' in d.attributes:
+            t = d.get_DIE_from_attribute('DW_AT_type')
+            if t.tag in ('DW_TAG_structure_type', 'DW_TAG_union_type', 'DW_TAG_enumeration_type') and not name(t):
+                d = t
         decl = d.attributes.get('DW_AT_decl_file')
         if d.tag in ('DW_TAG_structure_type', 'DW_TAG_union_type', 'DW_TAG_class_type', 'DW_TAG_enumeration_type') and n and 'DW_AT_byte_size' in d.attributes:
             key = (d.tag, n)
@@ -51,7 +68,7 @@ for cu in dw.iter_CUs():
             for m in d.iter_children():
                 if m.tag == 'DW_TAG_member':
                     loc = m.attributes.get('DW_AT_data_member_location')
-                    off = loc.value if loc and isinstance(loc.value, int) else (loc.value[-1] if loc else 0)
+                    off = member_offset(loc)
                     out.append(f"  /* {off:#05x} */ {tname(m)} {name(m)};")
                 elif m.tag == 'DW_TAG_enumerator':
                     v = m.attributes.get('DW_AT_const_value')
