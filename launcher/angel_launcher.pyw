@@ -13,7 +13,9 @@ import threading
 import time
 import tkinter as tk
 from pathlib import Path
-from tkinter import filedialog, ttk
+from tkinter import filedialog, simpledialog, ttk
+
+import qod_cards
 
 APP = "ANGEL Launcher"
 CFG_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "angel-launcher"
@@ -28,10 +30,11 @@ FIELDS = [
     ("repo", "angel-rs folder", "dir", str(REPO)),
     ("server_ip", "Server IP the game should use", "text", "192.168.20.8"),
     ("translator", "Translator (optional, e.g. interpreter-v2)", "file", shutil.which("interpreter-v2") or ""),
+    ("game_xbe", "Game program (project_d.xbe, for the card list)", "file", ""),
 ]
-OPTIONAL = {"translator"}
+OPTIONAL = {"translator", "game_xbe"}
 # Not path fields: kept in the same settings file.
-EXTRA_DEFAULTS = {"debug_log": False}
+EXTRA_DEFAULTS = {"debug_log": False, "profile": "Player 1"}
 
 BG, CARD, FG, DIM, ACCENT = "#14161c", "#1e2129", "#e6e8ee", "#8a90a0", "#e0a526"
 GREEN, RED, GREY = "#3ecf6e", "#e5534b", "#555b68"
@@ -203,9 +206,10 @@ class Launcher(tk.Tk):
             t.configure(state="disabled")
             tabs.add(t, text=title)
             self.logs[name] = t
+        tabs.add(self._cards_tab(tabs), text="Cards")
         tabs.add(self._settings_tab(tabs), text="Settings")
         if missing(self.s, [k for k, *_ in FIELDS if k not in OPTIONAL]):
-            tabs.select(3)
+            tabs.select(4)
             self.say("Fill in the settings to get started.")
 
     def _settings_tab(self, parent):
@@ -225,10 +229,140 @@ class Launcher(tk.Tk):
                         style="Card.TCheckbutton").grid(row=len(FIELDS), column=0, columnspan=3, sticky="w", pady=(10, 0))
         f.columnconfigure(1, weight=1)
         ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
-                  text="10.0.2.2 is your PC as seen from xemu's NAT network. Settings save as you type.\n"
+                  text="192.168.20.8 is your PC on the emulator's store network. Settings save as you type.\n"
                        "The server is built and run with cargo, so the first start takes a minute.").grid(
             row=len(FIELDS) + 1, column=0, columnspan=3, sticky="w", pady=(14, 0))
         return f
+
+    def _cards_tab(self, parent):
+        f = ttk.Frame(parent, style="Card.TFrame", padding=16)
+        top = ttk.Frame(f, style="Card.TFrame")
+        top.pack(fill="x")
+        ttk.Label(top, text="Player", style="Card.TLabel").pack(side="left")
+        self.profile = ttk.Combobox(top, state="readonly", width=18)
+        self.profile.pack(side="left", padx=8)
+        self.profile.bind("<<ComboboxSelected>>", lambda _: self.switch_profile(self.profile.get()))
+        ttk.Button(top, text="New player…", command=self.new_profile).pack(side="left")
+        ttk.Button(top, text="Build card list", command=self.build_cards).pack(side="right")
+        self.cards_info = ttk.Label(f, text="", style="Dim.TLabel")
+        self.cards_info.pack(fill="x", pady=(8, 6))
+
+        lists = ttk.Frame(f, style="Card.TFrame")
+        lists.pack(fill="both", expand=True)
+        box = dict(bg="#0d0f13", fg="#c9ccd6", selectbackground="#2a2e39", selectforeground=FG, relief="flat",
+                   font=("Consolas", 10), activestyle="none", highlightthickness=0, exportselection=False)
+        self.owned_title = ttk.Label(lists, text="Owned", style="Card.TLabel")
+        self.owned_title.grid(row=0, column=0, sticky="w")
+        self.deck_title = ttk.Label(lists, text="Deck on the reader", style="Card.TLabel")
+        self.deck_title.grid(row=0, column=2, sticky="w")
+        self.owned_box = tk.Listbox(lists, selectmode="extended", **box)
+        self.owned_box.grid(row=1, column=0, sticky="nsew")
+        self.deck_box = tk.Listbox(lists, selectmode="extended", **box)
+        self.deck_box.grid(row=1, column=2, sticky="nsew")
+        mid = ttk.Frame(lists, style="Card.TFrame", padding=8)
+        mid.grid(row=1, column=1)
+        ttk.Button(mid, text="Add →", command=self.deck_add).pack(fill="x", pady=2)
+        ttk.Button(mid, text="← Remove", command=self.deck_remove).pack(fill="x", pady=2)
+        ttk.Button(mid, text="Clear deck", command=lambda: self.deck_write([])).pack(fill="x", pady=(14, 2))
+        lists.columnconfigure(0, weight=1)
+        lists.columnconfigure(2, weight=1)
+        lists.rowconfigure(1, weight=1)
+
+        bottom = ttk.Frame(f, style="Card.TFrame")
+        bottom.pack(fill="x", pady=(8, 0))
+        ttk.Button(bottom, text="Open a booster pack (5 cards)", command=self.booster).pack(side="left")
+        ttk.Label(bottom, style="Dim.TLabel", text="Cards the cabinet pays out after a game are added here.").pack(
+            side="left", padx=12)
+        self.cards_seen = None
+        self.refresh_cards()
+        return f
+
+    def cards(self):
+        exe = self.s.get("xemu", "").strip()
+        return qod_cards.Cards(Path(exe).parent / "questofd") if exe else None
+
+    def refresh_cards(self):
+        c = self.cards()
+        if c is None:
+            self.cards_info.configure(text="Set xemu.exe in Settings first.")
+            return
+        names = c.catalog()
+        owned, deck = c.owned(), c.deck()
+        self.profile.configure(values=sorted({*c.profiles(), self.s["profile"]}))
+        self.profile.set(self.s["profile"])
+        label = lambda n: f"{n:>4}  {names.get(n, '?')}"
+        self.owned_numbers = sorted(owned)
+        self.owned_box.delete(0, "end")
+        for n in self.owned_numbers:
+            self.owned_box.insert("end", label(n) + (f"  ×{owned[n]}" if owned[n] > 1 else ""))
+        self.deck_numbers = deck
+        self.deck_box.delete(0, "end")
+        for n in deck:
+            self.deck_box.insert("end", label(n))
+        self.owned_title.configure(text=f"Owned ({sum(owned.values())})")
+        self.deck_title.configure(text=f"Deck on the reader ({len(deck)}/{qod_cards.DECK_MAX})")
+        self.cards_info.configure(
+            text=f"{len(names)} cards in the game's list." if names else
+            "No card list yet: set the game program (project_d.xbe) in Settings, then Build card list.")
+        self.cards_seen = self.cards_stamp()
+
+    def cards_stamp(self):
+        c = self.cards()
+        if c is None:
+            return None
+        return tuple((c.dir / f).stat().st_mtime if (c.dir / f).exists() else 0
+                     for f in ("cards.txt", "owned.txt", "deck.txt"))
+
+    def card_action(self, fn):
+        c = self.cards()
+        if c is None:
+            self.say("Set xemu.exe in Settings first.")
+            return
+        try:
+            self.say("")
+            fn(c)
+        except (ValueError, OSError) as e:
+            self.say(str(e))
+        self.refresh_cards()
+
+    def build_cards(self):
+        def go(c):
+            if missing(self.s, ["game_xbe"]):
+                raise ValueError("Set the game program (project_d.xbe) in Settings first.")
+            c.save_catalog(qod_cards.build_catalog(self.s["game_xbe"]))
+        self.card_action(go)
+
+    def booster(self):
+        self.card_action(lambda c: self.say("New cards: " + ", ".join(map(str, c.booster()))))
+
+    def deck_write(self, numbers):
+        self.card_action(lambda c: c.set_deck(numbers))
+
+    def deck_add(self):
+        picked = [self.owned_numbers[i] for i in self.owned_box.curselection()]
+        self.deck_write(self.deck_numbers + picked)
+
+    def deck_remove(self):
+        drop = set(self.deck_box.curselection())
+        self.deck_write([n for i, n in enumerate(self.deck_numbers) if i not in drop])
+
+    def switch_profile(self, name):
+        if not name or name == self.s["profile"]:
+            return
+        if self.game.running():
+            self.say("Close the emulator before changing player.")
+            self.profile.set(self.s["profile"])
+            return
+        def go(c):
+            c.switch(self.s["profile"], name)
+            self.s["profile"] = name
+            self.save()
+        self.card_action(go)
+
+    def new_profile(self):
+        name = simpledialog.askstring(APP, "Name of the new player:", parent=self)
+        if name and name.strip() and all(ch not in name for ch in '\\/:*?"<>|'):
+            self.switch_profile(name.strip())
 
     # --- actions ---
 
@@ -243,7 +377,7 @@ class Launcher(tk.Tk):
             self.vars[key].set(str(Path(p)))
 
     def save(self):
-        self.s = {k: v.get() for k, v in self.vars.items()} | {"debug_log": self.debug.get()}
+        self.s.update({k: v.get() for k, v in self.vars.items()}, debug_log=self.debug.get())
         save_settings(self.s)
 
     def check(self, keys):
@@ -321,6 +455,9 @@ class Launcher(tk.Tk):
             up = proc.running()
             dot.itemconfigure("d", fill=GREEN if up else (RED if proc.p else GREY))
             lbl.configure(text="running" if up else ("exited" if proc.p else "stopped"))
+        self.ticks = getattr(self, "ticks", 0) + 1
+        if self.ticks % 20 == 0 and self.cards_stamp() != self.cards_seen:
+            self.refresh_cards()  # a payout or another program changed the files
         self.after(100, self.tick)
 
 

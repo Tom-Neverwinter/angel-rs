@@ -22,6 +22,10 @@ It listens on UDP 30010. Point the cabinet's `cherubim.questofd.net` lookup at t
 
 Or use the launcher: double-click `launcher/angel_launcher.pyw` (Python 3, nothing to install). Point it at xemu Chihiro, your decrypted game image and your config once, then press **Play** to start the server and the emulator together and watch both logs.
 
+Its **Cards** tab manages Quest of D's cards per player: the cards you own (from booster packs, and from the
+cabinet's payouts after a game) and the deck of up to 35 on the emulated deck reader. Point Settings at your
+own `project_d.xbe` and press *Build card list*; the list is read from your copy of the game and never shipped.
+
 ## Layout
 
 | Path | What |
