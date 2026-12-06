@@ -34,6 +34,7 @@ own `project_d.xbe` and press *Build card list*; the list is read from your copy
 | `cherubim/` | The login / bootstrap server |
 | `launcher/` | One-window launcher for the server + xemu Chihiro |
 | `docs/protocol.md` | Everything known about the protocol so far |
+| `docs/cabinet.md` | Running Quest of D against it: test mode, the dispenser, the network start-up and the game-server protocol |
 | `tools/` | Python helpers for working with your own dump (see below) |
 
 ## Roadmap
