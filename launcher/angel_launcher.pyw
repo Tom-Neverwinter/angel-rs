@@ -268,6 +268,10 @@ class Launcher(tk.Tk):
         lists.columnconfigure(2, weight=1)
         lists.rowconfigure(1, weight=1)
 
+        self.card_detail = ttk.Label(f, text="", style="Card.TLabel", wraplength=700, justify="left")
+        self.card_detail.pack(fill="x", pady=(8, 0))
+        for lb, nums in ((self.owned_box, "owned_numbers"), (self.deck_box, "deck_numbers")):
+            lb.bind("<<ListboxSelect>>", lambda _, lb=lb, nums=nums: self.show_card(lb, nums))
         bottom = ttk.Frame(f, style="Card.TFrame")
         bottom.pack(fill="x", pady=(8, 0))
         ttk.Button(bottom, text="Open a booster pack (5 cards)", command=self.booster).pack(side="left")
@@ -287,6 +291,8 @@ class Launcher(tk.Tk):
             self.cards_info.configure(text="Set xemu.exe in Settings first.")
             return
         names = c.catalog()
+        self.card_text = c.english()
+        names.update({n: t[0] for n, t in self.card_text.items() if t[0]})
         owned, deck = c.owned(), c.deck()
         self.profile.configure(values=sorted({*c.profiles(), self.s["profile"]}))
         self.profile.set(self.s["profile"])
@@ -306,12 +312,21 @@ class Launcher(tk.Tk):
             "No card list yet: set the game program (project_d.xbe) in Settings, then Build card list.")
         self.cards_seen = self.cards_stamp()
 
+    def show_card(self, lb, nums):
+        sel = lb.curselection()
+        if not sel:
+            return
+        n = getattr(self, nums)[sel[-1]]
+        name, effect, about = self.card_text.get(n, ("", "", ""))
+        self.card_detail.configure(text=f"{n}  {name}\n{effect}\n{about}".rstrip() if name else
+                                   f"{n}: no English text (cards_en.txt) for this card")
+
     def cards_stamp(self):
         c = self.cards()
         if c is None:
             return None
         return tuple((c.dir / f).stat().st_mtime if (c.dir / f).exists() else 0
-                     for f in ("cards.txt", "owned.txt", "deck.txt"))
+                     for f in ("cards.txt", "cards_en.txt", "owned.txt", "deck.txt"))
 
     def card_action(self, fn):
         c = self.cards()

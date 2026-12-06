@@ -4,6 +4,8 @@ The emulator (xemu Chihiro, Quest of D) keeps three files in `questofd/` beside 
   cards.txt  every card the game knows, "<number> <name>" a line (written here, from the game)
   owned.txt  the cards this player owns, one number a line (the emulator appends payouts)
   deck.txt   the deck on the reader, up to 35 numbers from owned.txt
+and, if the player has one, cards_en.txt: "<number>\t<name>\t<effect>\t<description>" a line, an
+English text for each card (kept with the player's files, as it is the game's text translated).
 Other players' owned/deck files wait in `questofd/profiles/<name>/`.
 
 The card list is read from the player's own project_d.xbe (Ver. 1.01c): nothing of the game is
@@ -95,6 +97,18 @@ class Cards:
             pass
         return names
 
+    def english(self):
+        """{number: (name, effect, description)} from cards_en.txt, if there is one."""
+        out = {}
+        try:
+            for line in (self.dir / "cards_en.txt").read_text(encoding="utf-8").splitlines():
+                num, *rest = line.split("\t")
+                if num.isdigit():
+                    out[int(num)] = tuple((rest + ["", "", ""])[:3])
+        except OSError:
+            pass
+        return out
+
     def save_catalog(self, cards):
         self.dir.mkdir(parents=True, exist_ok=True)
         (self.dir / "cards.txt").write_text("".join(f"{n} {name}\n" for n, name in cards), encoding="utf-8")
@@ -176,6 +190,9 @@ def self_check():
         c = Cards(Path(tmp) / "questofd")
         c.save_catalog(cards)
         assert c.catalog() == {300: "FIRST", 2001: "SECOND"}
+        assert c.english() == {}
+        (c.dir / "cards_en.txt").write_text("300\tFirst\tDoes a thing\n", encoding="utf-8")
+        assert c.english() == {300: ("First", "Does a thing", "")}
         pack = c.booster(3, random.Random(1))
         assert len(pack) == 3 and c.owned() == Counter(pack)
         c.set_deck(pack[:2])
