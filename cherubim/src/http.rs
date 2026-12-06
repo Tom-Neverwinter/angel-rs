@@ -119,7 +119,7 @@ pub fn serve(listener: TcpListener, server_ip: Ipv4Addr) {
         let peer = s.peer_addr().map(|p| p.to_string()).unwrap_or_default();
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
         let req = read_request(&mut s);
-        eprintln!("http: {peer} asked: {}", describe(&req));
+        crate::log!("http: {peer} asked: {}", describe(&req));
         if !req.starts_with(b"POST /sys/servlet/PowerOn") {
             // shortcut: other requests get no answer yet; reply once their shape is known.
             continue;
@@ -133,7 +133,7 @@ pub fn serve(listener: TcpListener, server_ip: Ipv4Addr) {
             body.len()
         );
         let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(body.as_bytes()));
-        eprintln!("http: answered PowerOn: {}", reply.trim_end());
+        crate::log!("http: answered PowerOn: {}", reply.trim_end());
     }
 }
 

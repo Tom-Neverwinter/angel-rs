@@ -20,6 +20,7 @@ import qod_cards
 APP = "ANGEL Launcher"
 CFG_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "angel-launcher"
 CFG_FILE = CFG_DIR / "settings.json"
+SERVER_LOG = CFG_DIR / "server.log"
 REPO = Path(__file__).resolve().parent.parent
 
 # (key, label, kind, default)
@@ -58,8 +59,11 @@ def save_settings(s):
 
 
 def server_cmd(s):
+    # The server stamps its log lines; give it this PC's offset from UTC so they read as local time.
+    offset = int(time.localtime().tm_gmtoff // 60)
     return ["cargo", "run", "--release", "-p", "cherubim", "--",
-            "--ip", s["server_ip"], "--config", s["server_config"]]
+            "--ip", s["server_ip"], "--config", s["server_config"],
+            "--log", str(SERVER_LOG), "--utc-offset", str(offset)]
 
 
 def xemu_cmd(s):
@@ -430,7 +434,7 @@ class Launcher(tk.Tk):
         if self.server.running() or not self.check(["repo", "server_config", "server_ip"]):
             return
         CFG_DIR.mkdir(parents=True, exist_ok=True)
-        self.server.start(server_cmd(self.s), cwd=self.s["repo"], logfile=CFG_DIR / "server.log")
+        self.server.start(server_cmd(self.s), cwd=self.s["repo"])
         self.say("")
 
     def start_game(self):
@@ -504,7 +508,8 @@ class Launcher(tk.Tk):
 
 def self_check():
     s = {k: d for k, _, _, d in FIELDS}
-    assert server_cmd(s)[-4:] == ["--ip", "192.168.20.8", "--config", ""]
+    assert server_cmd(s)[-8:-4] == ["--ip", "192.168.20.8", "--config", ""]
+    assert server_cmd(s)[-4:-2] == ["--log", str(SERVER_LOG)] and int(server_cmd(s)[-1]) == time.localtime().tm_gmtoff // 60
     assert "xemu Chihiro (xemu.exe)" in missing(s, ["xemu"])
     assert missing(s, ["server_ip"]) == []
     s.update(game="jp.img", game_en="en.img")

@@ -8,6 +8,7 @@
 
 pub mod dns;
 pub mod http;
+pub mod logging;
 
 use angel_proto::config::Config;
 use angel_proto::cript;
@@ -127,7 +128,7 @@ impl Settings {
                     );
                     let class = atoi(class);
                     if class <= 0 {
-                        eprintln!(
+                        crate::log!(
                             "cherubim: ignoring KICS entry with class {class} (original asserts)"
                         );
                         continue;
@@ -442,7 +443,7 @@ fn on_datagram(
     sessions: &[Session],
 ) -> Option<Session> {
     let Some(h) = unseal(datagram).and_then(|(p, _)| Header::parse(p).map(|h| (p, h))) else {
-        eprintln!(
+        crate::log!(
             "cherubim: not an ANGEL packet from {from}, {} bytes: {}",
             datagram.len(),
             datagram.iter().map(|b| format!("{b:02x}")).collect::<String>()
@@ -451,7 +452,7 @@ fn on_datagram(
     };
     let (packet, h) = h;
     if h.flags() & FLAG_RUDP != 0 {
-        eprintln!(
+        crate::log!(
             "cherubim: wrong reliable packet from {from}, cmd={:#x}",
             h.command()
         );
@@ -470,11 +471,11 @@ fn on_datagram(
             }
             let req = LoginRequest::parse(body)?;
             let port_sock = bind_client_port(first_client_port)
-                .inspect_err(|e| eprintln!("cherubim: {e}"))
+                .inspect_err(|e| crate::log!("cherubim: {e}"))
                 .ok()?;
             let port = port_sock.local_addr().ok()?.port();
             let reply = login_reply(s, &req, server_ip, port)?;
-            eprintln!(
+            crate::log!(
                 "cherubim: {} from {from} as {:?} class {} -> port {port}",
                 if reply.command == CMD_LOGIN_OK {
                     "login"
@@ -497,7 +498,7 @@ fn on_datagram(
             })
         }
         cmd => {
-            eprintln!("cherubim: illegal command {cmd:#x} from {from}");
+            crate::log!("cherubim: illegal command {cmd:#x} from {from}");
             None
         }
     }

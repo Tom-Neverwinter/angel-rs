@@ -47,7 +47,7 @@ pub fn serve(sock: UdpSocket, ip: Ipv4Addr) {
             continue;
         };
         if let Some(r) = answer(&buf[..n], ip) {
-            eprintln!("dns: {from} asked, answered {ip}");
+            crate::log!("dns: {from} asked, answered {ip}");
             let _ = sock.send_to(&r, from);
         }
     }
