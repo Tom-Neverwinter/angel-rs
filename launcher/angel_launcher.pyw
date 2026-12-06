@@ -31,10 +31,11 @@ FIELDS = [
     ("server_ip", "Server IP the game should use", "text", "192.168.20.8"),
     ("translator", "Translator (optional, e.g. interpreter-v2)", "file", shutil.which("interpreter-v2") or ""),
     ("game_xbe", "Game program (project_d.xbe, for the card list)", "file", ""),
+    ("game_en", "English game image (optional)", "file", ""),
 ]
-OPTIONAL = {"translator", "game_xbe"}
+OPTIONAL = {"translator", "game_xbe", "game_en"}
 # Not path fields: kept in the same settings file.
-EXTRA_DEFAULTS = {"debug_log": False, "profile": "Player 1", "card_sort": "Rarity"}
+EXTRA_DEFAULTS = {"english": False, "debug_log": False, "profile": "Player 1", "card_sort": "Rarity"}
 CARD_SORTS = ("Rarity", "Type", "Name", "Number")
 
 BG, CARD, FG, DIM, ACCENT = "#14161c", "#1e2129", "#e6e8ee", "#8a90a0", "#e0a526"
@@ -62,7 +63,8 @@ def server_cmd(s):
 
 
 def xemu_cmd(s):
-    return [s["xemu"], "-dvd_path", s["game"]]
+    game = s["game_en"] if s.get("english") and s.get("game_en") else s["game"]
+    return [s["xemu"], "-dvd_path", game]
 
 
 def missing(s, keys):
@@ -224,15 +226,19 @@ class Launcher(tk.Tk):
             ttk.Entry(f, textvariable=v).grid(row=i, column=1, sticky="ew", pady=5)
             if kind != "text":
                 ttk.Button(f, text="Browse…", command=lambda k=k, kind=kind: self.browse(k, kind)).grid(row=i, column=2, padx=(8, 0))
+        self.english = tk.BooleanVar(value=bool(self.s.get("english")))
+        self.english.trace_add("write", lambda *_: self.save())
+        ttk.Checkbutton(f, text="Play with English text (uses the English game image)", variable=self.english,
+                        style="Card.TCheckbutton").grid(row=len(FIELDS), column=0, columnspan=3, sticky="w", pady=(10, 0))
         self.debug = tk.BooleanVar(value=bool(self.s.get("debug_log")))
         self.debug.trace_add("write", lambda *_: self.save())
         ttk.Checkbutton(f, text="Detailed emulator log (slow; only for debugging)", variable=self.debug,
-                        style="Card.TCheckbutton").grid(row=len(FIELDS), column=0, columnspan=3, sticky="w", pady=(10, 0))
+                        style="Card.TCheckbutton").grid(row=len(FIELDS) + 1, column=0, columnspan=3, sticky="w")
         f.columnconfigure(1, weight=1)
         ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
                   text="192.168.20.8 is your PC on the emulator's store network. Settings save as you type.\n"
                        "The server is built and run with cargo, so the first start takes a minute.").grid(
-            row=len(FIELDS) + 1, column=0, columnspan=3, sticky="w", pady=(14, 0))
+            row=len(FIELDS) + 2, column=0, columnspan=3, sticky="w", pady=(14, 0))
         return f
 
     def _cards_tab(self, parent):
@@ -409,7 +415,8 @@ class Launcher(tk.Tk):
             self.vars[key].set(str(Path(p)))
 
     def save(self):
-        self.s.update({k: v.get() for k, v in self.vars.items()}, debug_log=self.debug.get())
+        self.s.update({k: v.get() for k, v in self.vars.items()}, debug_log=self.debug.get(),
+                      english=self.english.get())
         save_settings(self.s)
 
     def check(self, keys):
@@ -498,6 +505,9 @@ def self_check():
     assert server_cmd(s)[-4:] == ["--ip", "192.168.20.8", "--config", ""]
     assert "xemu Chihiro (xemu.exe)" in missing(s, ["xemu"])
     assert missing(s, ["server_ip"]) == []
+    s.update(game="jp.img", game_en="en.img")
+    assert xemu_cmd(s)[-1] == "jp.img" and xemu_cmd(s | {"english": True})[-1] == "en.img"
+    assert xemu_cmd(s | {"english": True, "game_en": ""})[-1] == "jp.img"
     print("ok")
 
 
