@@ -29,6 +29,11 @@ def readable(number, kind):
     return (kind == 0 and 2001 <= number <= 4000) or (kind == 1 and 201 <= number <= 400)
 
 
+def rare(number):
+    # The game has no rarity value; the 201..400 series holds all its top-end cards.
+    return 201 <= number <= 400
+
+
 def xbe_reader(data):
     """A function reading `n` bytes at a virtual address of the XBE image `data`."""
     if data[:4] != b"XBEH":
@@ -199,6 +204,7 @@ def self_check():
         xbe.write_bytes(data)
         cards = build_catalog(xbe)
         assert cards == [(300, "FIRST"), (2001, "SECOND")], cards
+        assert rare(300) and not rare(2001)
 
         c = Cards(Path(tmp) / "questofd")
         c.save_catalog(cards)

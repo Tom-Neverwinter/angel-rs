@@ -34,7 +34,8 @@ FIELDS = [
 ]
 OPTIONAL = {"translator", "game_xbe"}
 # Not path fields: kept in the same settings file.
-EXTRA_DEFAULTS = {"debug_log": False, "profile": "Player 1"}
+EXTRA_DEFAULTS = {"debug_log": False, "profile": "Player 1", "card_sort": "Rarity"}
+CARD_SORTS = ("Rarity", "Type", "Name", "Number")
 
 BG, CARD, FG, DIM, ACCENT = "#14161c", "#1e2129", "#e6e8ee", "#8a90a0", "#e0a526"
 GREEN, RED, GREY = "#3ecf6e", "#e5534b", "#555b68"
@@ -244,6 +245,11 @@ class Launcher(tk.Tk):
         self.profile.bind("<<ComboboxSelected>>", lambda _: self.switch_profile(self.profile.get()))
         ttk.Button(top, text="New player…", command=self.new_profile).pack(side="left")
         ttk.Button(top, text="Build card list", command=self.build_cards).pack(side="right")
+        self.card_sort = ttk.Combobox(top, state="readonly", width=8, values=CARD_SORTS)
+        self.card_sort.set(self.s["card_sort"])
+        self.card_sort.pack(side="right", padx=8)
+        self.card_sort.bind("<<ComboboxSelected>>", lambda _: self.sort_cards(self.card_sort.get()))
+        ttk.Label(top, text="Sort by", style="Card.TLabel").pack(side="right")
         self.cards_info = ttk.Label(f, text="", style="Dim.TLabel")
         self.cards_info.pack(fill="x", pady=(8, 6))
 
@@ -296,8 +302,13 @@ class Launcher(tk.Tk):
         owned, deck = c.owned(), c.deck()
         self.profile.configure(values=sorted({*c.profiles(), self.s["profile"]}))
         self.profile.set(self.s["profile"])
-        label = lambda n: f"{n:>4}  {names.get(n, '?')}"
-        self.owned_numbers = sorted(owned)
+        label = lambda n: f"{'★' if qod_cards.rare(n) else ' '} {n:>4}  {names.get(n, '?')}"
+        kind = lambda n: ("Summon" if (e := self.card_text.get(n, ("", "~"))[1]).startswith("A card to summon") else e.split(" /")[0])
+        key = {"Rarity": lambda n: (not qod_cards.rare(n), n),
+               "Type": lambda n: (kind(n), not qod_cards.rare(n), names.get(n, "")),
+               "Name": lambda n: names.get(n, "~"),
+               "Number": lambda n: n}.get(self.s["card_sort"], lambda n: n)
+        self.owned_numbers = sorted(owned, key=key)
         self.owned_box.delete(0, "end")
         for n in self.owned_numbers:
             self.owned_box.insert("end", label(n) + (f"  ×{owned[n]}" if owned[n] > 1 else ""))
@@ -312,13 +323,19 @@ class Launcher(tk.Tk):
             "No card list yet: set the game program (project_d.xbe) in Settings, then Build card list.")
         self.cards_seen = self.cards_stamp()
 
+    def sort_cards(self, how):
+        self.s["card_sort"] = how
+        save_settings(self.s)
+        self.refresh_cards()
+
     def show_card(self, lb, nums):
         sel = lb.curselection()
         if not sel:
             return
         n = getattr(self, nums)[sel[-1]]
         name, effect, about = self.card_text.get(n, ("", "", ""))
-        self.card_detail.configure(text=f"{n}  {name}\n{effect}\n{about}".rstrip() if name else
+        grade = "★ Rare" if qod_cards.rare(n) else "Common"
+        self.card_detail.configure(text=f"{n}  {name}   ({grade})\n{effect}\n{about}".rstrip() if name else
                                    f"{n}: no English text (cards_en.txt) for this card")
 
     def cards_stamp(self):
