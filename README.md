@@ -14,6 +14,10 @@ Write a `.angel_cherubim` config (format in [docs/protocol.md](docs/protocol.md#
 cargo run --release -p cherubim -- --ip <this machine's LAN IP> --config .angel_cherubim
 ```
 
+It also answers DNS on UDP 53, giving its own address for every name, because the cabinet looks
+the server up as `cherubim.questofd.net`. With the emulator's store LAN (`chihiro.link.store_lan`),
+this machine is `192.168.20.8` to the game: pass that as `--ip`.
+
 It listens on UDP 30010. Point the cabinet's `cherubim.questofd.net` lookup at this machine.
 
 Or use the launcher: double-click `launcher/angel_launcher.pyw` (Python 3, nothing to install). Point it at xemu Chihiro, your decrypted game image and your config once, then press **Play** to start the server and the emulator together and watch both logs.

@@ -6,6 +6,8 @@
 //! The reply is flagged reliable, but Cherubim never reads a cabinet's ACKs: it simply sends the
 //! reply 5 times on a backing-off timer and then forgets the client.
 
+pub mod dns;
+
 use angel_proto::config::Config;
 use angel_proto::cript;
 use angel_proto::message::{FLAG_RUDP, FLAGS_SERVER, HEADER_LEN, Header, seal, unseal};

@@ -26,7 +26,7 @@ FIELDS = [
     ("game", "Game image (decrypted .img/.bin)", "file", ""),
     ("server_config", "Server config (.angel_cherubim)", "file", ""),
     ("repo", "angel-rs folder", "dir", str(REPO)),
-    ("server_ip", "Server IP the game should use", "text", "10.0.2.2"),
+    ("server_ip", "Server IP the game should use", "text", "192.168.20.8"),
     ("translator", "Translator (optional, e.g. interpreter-v2)", "file", shutil.which("interpreter-v2") or ""),
 ]
 OPTIONAL = {"translator"}
@@ -326,7 +326,7 @@ class Launcher(tk.Tk):
 
 def self_check():
     s = {k: d for k, _, _, d in FIELDS}
-    assert server_cmd(s)[-4:] == ["--ip", "10.0.2.2", "--config", ""]
+    assert server_cmd(s)[-4:] == ["--ip", "192.168.20.8", "--config", ""]
     assert "xemu Chihiro (xemu.exe)" in missing(s, ["xemu"])
     assert missing(s, ["server_ip"]) == []
     print("ok")

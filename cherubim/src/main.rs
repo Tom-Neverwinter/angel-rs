@@ -48,6 +48,16 @@ fn main() -> ExitCode {
         settings.kics.len(),
         settings.users.len()
     );
+    // The cabinet looks Cherubim up by name; answer it on the DNS port.
+    match UdpSocket::bind((Ipv4Addr::UNSPECIFIED, 53)) {
+        Ok(s) => {
+            eprintln!("cherubim: answering DNS on UDP 53 with {ip}");
+            std::thread::spawn(move || cherubim::dns::serve(s, ip));
+        }
+        Err(e) => eprintln!(
+            "cherubim: no DNS on UDP 53 ({e}); the cabinet cannot find this server by name"
+        ),
+    }
     let result = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))
         .and_then(|s| serve(s, &settings, ip, client_port));
     if let Err(e) = result {
