@@ -6,6 +6,7 @@ Settings are kept in %APPDATA%/angel-launcher/settings.json (~/.config/angel-lau
 import json
 import os
 import queue
+import shutil
 import subprocess
 import sys
 import threading
@@ -26,7 +27,9 @@ FIELDS = [
     ("server_config", "Server config (.angel_cherubim)", "file", ""),
     ("repo", "angel-rs folder", "dir", str(REPO)),
     ("server_ip", "Server IP the game should use", "text", "10.0.2.2"),
+    ("translator", "Translator (optional, e.g. interpreter-v2)", "file", shutil.which("interpreter-v2") or ""),
 ]
+OPTIONAL = {"translator"}
 # Not path fields: kept in the same settings file.
 EXTRA_DEFAULTS = {"debug_log": False}
 
@@ -108,10 +111,11 @@ class Proc:
 
 
 def tail_newest_log(folder, since, q, name, alive):
-    """Follow the newest *.log in `folder` written after `since`, while alive() is true."""
+    """Follow the newest *.log in `folder` or `folder`/logs written after `since`, while alive() is true."""
     path = None
     while alive() and path is None:
-        logs = [p for p in Path(folder).glob("*.log") if p.stat().st_mtime >= since - 1]
+        found = [*Path(folder).glob("*.log"), *Path(folder).glob("logs/*.log")]
+        logs = [p for p in found if p.stat().st_mtime >= since - 1 and p.name != "launcher_last_run.log"]
         path = max(logs, key=lambda p: p.stat().st_mtime, default=None)
         time.sleep(0.5)
     if path is None:
@@ -137,6 +141,7 @@ class Launcher(tk.Tk):
         self.s = load_settings()
         self.q = queue.Queue()
         self.server, self.game = Proc("server", self.q), Proc("game", self.q)
+        self.translator = Proc("translator", self.q)
         self._style()
         self._build()
         self.protocol("WM_DELETE_WINDOW", self.on_close)
@@ -171,7 +176,7 @@ class Launcher(tk.Tk):
         row = ttk.Frame(self, padding=(20, 8))
         row.pack(fill="x")
         self.dots = {}
-        for name, title in (("server", "Login server"), ("game", "Emulator")):
+        for name, title in (("server", "Login server"), ("game", "Emulator"), ("translator", "Translator")):
             card = ttk.Frame(row, style="Card.TFrame", padding=12)
             card.pack(side="left", fill="x", expand=True, padx=(0, 10))
             dot = tk.Canvas(card, width=14, height=14, bg=CARD, highlightthickness=0)
@@ -192,15 +197,15 @@ class Launcher(tk.Tk):
         tabs = ttk.Notebook(self)
         tabs.pack(fill="both", expand=True, padx=20, pady=(6, 16))
         self.logs = {}
-        for name, title in (("server", "Server log"), ("game", "Emulator log")):
+        for name, title in (("server", "Server log"), ("game", "Emulator log"), ("translator", "Translator log")):
             t = tk.Text(tabs, bg="#0d0f13", fg="#c9ccd6", insertbackground=FG, relief="flat",
                         font=("Consolas", 9), wrap="none", padx=8, pady=6)
             t.configure(state="disabled")
             tabs.add(t, text=title)
             self.logs[name] = t
         tabs.add(self._settings_tab(tabs), text="Settings")
-        if missing(self.s, [k for k, *_ in FIELDS]):
-            tabs.select(2)
+        if missing(self.s, [k for k, *_ in FIELDS if k not in OPTIONAL]):
+            tabs.select(3)
             self.say("Fill in the settings to get started.")
 
     def _settings_tab(self, parent):
@@ -264,7 +269,7 @@ class Launcher(tk.Tk):
             env.pop("XEMU_CHIHIRO_LOG", None)
         since = time.time()
         self.game.start(xemu_cmd(self.s), cwd=exe.parent, env=env)
-        threading.Thread(target=tail_newest_log, args=(exe.parent / "logs", since, self.q, "game", self.game.running),
+        threading.Thread(target=tail_newest_log, args=(exe.parent, since, self.q, "game", self.game.running),
                          daemon=True).start()
         self.say("")
 
@@ -274,13 +279,26 @@ class Launcher(tk.Tk):
     def stop_game(self):
         self.game.stop()
 
+    def start_translator(self):
+        if self.translator.running() or not self.check(["translator"]):
+            return
+        exe = Path(self.s["translator"])
+        self.translator.start([str(exe)], cwd=exe.parent)
+        self.say("")
+
+    def stop_translator(self):
+        self.translator.stop()
+
     def play_all(self):
         self.start_server()
         self.start_game()
+        if self.s.get("translator", "").strip():
+            self.start_translator()
 
     def on_close(self):
         self.server.stop()
         self.game.stop()
+        self.translator.stop()
         self.destroy()
 
     def tick(self):
@@ -298,7 +316,7 @@ class Launcher(tk.Tk):
                     t.see("end")
         except queue.Empty:
             pass
-        for name, proc in (("server", self.server), ("game", self.game)):
+        for name, proc in (("server", self.server), ("game", self.game), ("translator", self.translator)):
             dot, lbl = self.dots[name]
             up = proc.running()
             dot.itemconfigure("d", fill=GREEN if up else (RED if proc.p else GREY))
