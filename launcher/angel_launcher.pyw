@@ -9,6 +9,7 @@ import queue
 import subprocess
 import sys
 import threading
+import time
 import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, ttk
@@ -26,6 +27,8 @@ FIELDS = [
     ("repo", "angel-rs folder", "dir", str(REPO)),
     ("server_ip", "Server IP the game should use", "text", "10.0.2.2"),
 ]
+# Not path fields: kept in the same settings file.
+EXTRA_DEFAULTS = {"debug_log": False}
 
 BG, CARD, FG, DIM, ACCENT = "#14161c", "#1e2129", "#e6e8ee", "#8a90a0", "#e0a526"
 GREEN, RED, GREY = "#3ecf6e", "#e5534b", "#555b68"
@@ -33,7 +36,7 @@ NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
 
 
 def load_settings():
-    s = {k: d for k, _, _, d in FIELDS}
+    s = {k: d for k, _, _, d in FIELDS} | EXTRA_DEFAULTS
     try:
         s.update(json.loads(CFG_FILE.read_text(encoding="utf-8")))
     except (OSError, ValueError):
@@ -104,6 +107,27 @@ class Proc:
             self.p.terminate()
 
 
+def tail_newest_log(folder, since, q, name, alive):
+    """Follow the newest *.log in `folder` written after `since`, while alive() is true."""
+    path = None
+    while alive() and path is None:
+        logs = [p for p in Path(folder).glob("*.log") if p.stat().st_mtime >= since - 1]
+        path = max(logs, key=lambda p: p.stat().st_mtime, default=None)
+        time.sleep(0.5)
+    if path is None:
+        return
+    q.put((name, f"[following {path}]\n"))
+    with open(path, encoding="utf-8", errors="replace") as f:
+        while True:
+            line = f.readline()
+            if line:
+                q.put((name, line))
+            elif alive():
+                time.sleep(0.2)
+            else:
+                break
+
+
 class Launcher(tk.Tk):
     def __init__(self):
         super().__init__()
@@ -132,6 +156,8 @@ class Launcher(tk.Tk):
         st.configure("Play.TButton", background=ACCENT, foreground="#111", font=("Segoe UI Semibold", 13), padding=(28, 10))
         st.map("Play.TButton", background=[("active", "#f0b938"), ("disabled", GREY)])
         st.configure("TEntry", insertcolor=FG, padding=4)
+        st.configure("Card.TCheckbutton", background=CARD, foreground=FG)
+        st.map("Card.TCheckbutton", background=[("active", CARD)])
         st.configure("TNotebook", background=BG, borderwidth=0)
         st.configure("TNotebook.Tab", background=CARD, foreground=DIM, padding=(14, 5))
         st.map("TNotebook.Tab", background=[("selected", "#2a2e39")], foreground=[("selected", FG)])
@@ -188,11 +214,15 @@ class Launcher(tk.Tk):
             ttk.Entry(f, textvariable=v).grid(row=i, column=1, sticky="ew", pady=5)
             if kind != "text":
                 ttk.Button(f, text="Browse…", command=lambda k=k, kind=kind: self.browse(k, kind)).grid(row=i, column=2, padx=(8, 0))
+        self.debug = tk.BooleanVar(value=bool(self.s.get("debug_log")))
+        self.debug.trace_add("write", lambda *_: self.save())
+        ttk.Checkbutton(f, text="Detailed emulator log (slow; only for debugging)", variable=self.debug,
+                        style="Card.TCheckbutton").grid(row=len(FIELDS), column=0, columnspan=3, sticky="w", pady=(10, 0))
         f.columnconfigure(1, weight=1)
         ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
                   text="10.0.2.2 is your PC as seen from xemu's NAT network. Settings save as you type.\n"
                        "The server is built and run with cargo, so the first start takes a minute.").grid(
-            row=len(FIELDS), column=0, columnspan=3, sticky="w", pady=(14, 0))
+            row=len(FIELDS) + 1, column=0, columnspan=3, sticky="w", pady=(14, 0))
         return f
 
     # --- actions ---
@@ -208,7 +238,7 @@ class Launcher(tk.Tk):
             self.vars[key].set(str(Path(p)))
 
     def save(self):
-        self.s = {k: v.get() for k, v in self.vars.items()}
+        self.s = {k: v.get() for k, v in self.vars.items()} | {"debug_log": self.debug.get()}
         save_settings(self.s)
 
     def check(self, keys):
@@ -227,8 +257,15 @@ class Launcher(tk.Tk):
         if self.game.running() or not self.check(["xemu", "game"]):
             return
         exe = Path(self.s["xemu"])
-        env = dict(os.environ, XEMU_CHIHIRO_LOG="all")
-        self.game.start(xemu_cmd(self.s), cwd=exe.parent, env=env, logfile=exe.parent / "launcher_last_run.log")
+        env = dict(os.environ)
+        if self.debug.get():
+            env["XEMU_CHIHIRO_LOG"] = "all"  # very verbose, slows the emulator down
+        else:
+            env.pop("XEMU_CHIHIRO_LOG", None)
+        since = time.time()
+        self.game.start(xemu_cmd(self.s), cwd=exe.parent, env=env)
+        threading.Thread(target=tail_newest_log, args=(exe.parent / "logs", since, self.q, "game", self.game.running),
+                         daemon=True).start()
         self.say("")
 
     def stop_server(self):
