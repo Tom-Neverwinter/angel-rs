@@ -60,10 +60,10 @@ fn main() -> ExitCode {
     }
     match std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 80)) {
         Ok(l) => {
-            eprintln!("cherubim: logging HTTP requests on TCP 80");
-            std::thread::spawn(move || cherubim::http::serve(l));
+            eprintln!("cherubim: answering ALL.Net PowerOn on TCP 80");
+            std::thread::spawn(move || cherubim::http::serve(l, ip));
         }
-        Err(e) => eprintln!("cherubim: no HTTP logger on TCP 80 ({e})"),
+        Err(e) => eprintln!("cherubim: no PowerOn answer on TCP 80 ({e})"),
     }
     let result = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))
         .and_then(|s| serve(s, &settings, ip, client_port));
