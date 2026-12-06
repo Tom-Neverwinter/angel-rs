@@ -60,8 +60,9 @@ paid out once the dispenser works again.
 In xemu Chihiro the sensors are player 1's buttons 3–6 on the JVS I/O board, and
 the dispenser motor is general-purpose output 2 (bank 0, mask `0x20`).
 
-**Known issue:** INPUT TEST shows all four sensors off in the emulator, so the
-banner is still shown; being tracked in the emulator.
+The game reads these sensors only from an I/O board reporting exactly 22
+general-purpose outputs, as its own does; with any other count they all read
+off and the banner shows. xemu Chihiro reports 22 for Quest of D.
 
 ## Network start-up, in order
 
@@ -121,11 +122,13 @@ The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
 
 ## Known issues
 
-- **Dispenser banner**: see *Card dispenser* above.
 - **NETWORK TEST**: with cherubim running, *nationwide game server* reads DEAD;
-  the in-house game server and both upload servers read ALIVE. The game also
-  tries a TCP connection to port 10775 on the server that nothing answers yet,
-  probably the same thing.
+  the in-house game server and both upload servers read ALIVE.
+- **Port 10775** on the store server: the game's version / update service. The
+  game sends one command byte (1 = status, answered by 1 and a 32-byte block
+  with a date; 2 and 3 set the update mode on the test menu's GAME VERSION
+  CONFIG page, AUTO or DVD). Unanswered, the game waits about a minute at
+  start-up and carries on.
 - Billing (`/game.php`), `upload.cgi` and the player-card NetData commands have
   no replies yet.
 
