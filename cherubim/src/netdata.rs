@@ -7,6 +7,10 @@
 //! &init_count=…&flag=0`; the game drops a reply whose command, request_id
 //! or status (0 = ok) does not match. Lists end each item with `d`; an
 //! empty name is `NODATA`.
+//!
+//! Values are kept byte for byte (one char per byte, not URL-decoded): a
+//! character name is Shift-JIS, and a reply that echoes it must send the
+//! same bytes back (see `to_bytes`).
 
 use std::collections::HashMap;
 use std::net::Ipv4Addr;
@@ -38,25 +42,6 @@ pub fn base64_decode(s: &str) -> Option<Vec<u8>> {
     Some(out)
 }
 
-fn url_decode(s: &str) -> String {
-    let b = s.as_bytes();
-    let mut out = vec![];
-    let mut i = 0;
-    while i < b.len() {
-        let hex = b.get(i + 1..i + 3).and_then(|h| u8::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok());
-        match (b[i], hex) {
-            (b'%', Some(v)) => {
-                out.push(v);
-                i += 2;
-            }
-            (b'+', _) => out.push(b' '),
-            (c, _) => out.push(c),
-        }
-        i += 1;
-    }
-    String::from_utf8_lossy(&out).into_owned()
-}
-
 /// The fields of a request body; `dfi` when its headers said `Pragma: DFI`.
 pub fn parse_body(body: &[u8], dfi: bool) -> Option<HashMap<String, String>> {
     let plain = if dfi {
@@ -65,12 +50,45 @@ pub fn parse_body(body: &[u8], dfi: bool) -> Option<HashMap<String, String>> {
     } else {
         body.to_vec()
     };
-    let text = String::from_utf8_lossy(&plain);
+    let text: String = plain.iter().map(|&b| b as char).collect();
     Some(
         text.split('&')
             .filter_map(|kv| kv.split_once('='))
-            .map(|(k, v)| (k.to_string(), url_decode(v)))
+            .map(|(k, v)| (k.to_string(), v.to_string()))
             .collect(),
+    )
+}
+
+/// A reply's bytes: each char one byte, as `parse_body` read them.
+pub fn to_bytes(reply: &str) -> Vec<u8> {
+    reply.chars().map(|c| c as u8).collect()
+}
+
+/// The card's D.NET mailbox and quest state, echoed: the server has nothing
+/// new for it (no items or gold waiting, quests as the card has them).
+fn sync_echo(req: &HashMap<String, String>) -> String {
+    let get = |k: &str, none: &str| req.get(k).map_or(none, |v| v.as_str()).to_string();
+    format!(
+        "&db_send_item_id=-1d-1d-1d&db_send_item_sub=0d0d0d\
+         &db_item_send_counter={}&db_item_receive_counter={}&db_send_gold_amount=0\
+         &db_gold_send_counter={}&db_gold_receive_counter={}\
+         &quest_status={}&quest_counter={}&quest_history_id={}&quest_id={}&quest_parameter={}\
+         &quest_deadline={}&quest_prize_item_id={}&quest_prize_item_sub={}\
+         &event_status={}&event_data={}",
+        get("card_item_send_counter", "0"),
+        get("card_item_receive_counter", "0"),
+        get("card_gold_send_counter", "0"),
+        get("card_gold_receive_counter", "0"),
+        get("quest_status", "0"),
+        get("quest_counter", "0"),
+        get("quest_history_id", "0"),
+        get("quest_id", "0"),
+        get("quest_parameter", "0d0d0d"),
+        get("quest_deadline", "0"),
+        get("quest_prize_item_id", "0"),
+        get("quest_prize_item_sub", "0"),
+        get("event_status", "0"),
+        get("event_data", "0"),
     )
 }
 
@@ -92,7 +110,17 @@ pub fn reply(req: &HashMap<String, String>, cherubim: Ipv4Addr) -> Option<String
             z = list("0d"),
             n = list("NODATAd")
         ),
-        // shortcut: player-card commands (Verify/Start/End) not answered yet; add when the game sends them.
+        // A card starting a game: its own name back, no D.NET profile or guild.
+        "NetDataStart" => format!(
+            "&card_id={}&character_name={}&pr=NODATA&my_place_id={}&user_id=0&user_name=NODATA\
+             &guild_name=NODATA&guild_id=0&guild_emblem=-1&guild_chat=NODATA{}",
+            req.get("card_id").map_or("0", |v| v.as_str()),
+            req.get("character_name").map_or("NODATA", |v| v.as_str()),
+            req.get("place_id").map_or("0", |v| v.as_str()),
+            sync_echo(req)
+        ),
+        "NetDataEnd" => format!("&card_id={}{}", req.get("card_id").map_or("0", |v| v.as_str()), sync_echo(req)),
+        // shortcut: NetDataVerifyRequest not answered yet; add when the game sends one.
         _ => return None,
     };
     Some(format!("command={name}Response&request_id={id}&status=0&init_count=1&flag=0{extra}"))
@@ -117,7 +145,27 @@ LEn0Sy0vDkotLE0tLlErgtDxmSm2lpZqaTmJ6bYGALOIEXs=", true).unwrap();
         let f = parse_body(packed.as_bytes(), true).unwrap();
         assert_eq!(f["command"], "X");
         assert_eq!(f["request_id"], "7");
-        assert_eq!(f["name"], "a b");
+        assert_eq!(f["name"], "a%20b");
+    }
+
+    #[test]
+    fn start_echoes_the_card_byte_for_byte() {
+        // A Shift-JIS name (\x82\xa0 twice) and the card's mailbox counters.
+        let body = b"command=NetDataStartRequest&request_id=5&card_id=0&character_name=\x82\xa0\x82\xa0\
+                     &place_id=9&card_item_send_counter=8&quest_parameter=0d0d0d";
+        let r = reply(&parse_body(body, false).unwrap(), Ipv4Addr::LOCALHOST).unwrap();
+        let bytes = to_bytes(&r);
+        assert!(bytes.windows(20).any(|w| w == b"character_name=\x82\xa0\x82\xa0&"), "{r}");
+        assert!(r.starts_with("command=NetDataStartResponse&request_id=5&status=0&"), "{r}");
+        assert!(r.contains("&db_item_send_counter=8&") && r.contains("&my_place_id=9&"), "{r}");
+        assert!(r.contains("&db_send_item_id=-1d-1d-1d&") && r.ends_with("&event_data=0"), "{r}");
+    }
+
+    #[test]
+    fn end_echoes_the_quest_state() {
+        let r = reply(&form("command=NetDataEndRequest&request_id=3&quest_id=12&card_id=4"), Ipv4Addr::LOCALHOST).unwrap();
+        assert!(r.starts_with("command=NetDataEndResponse&request_id=3&status=0&init_count=1&flag=0&card_id=4&"), "{r}");
+        assert!(r.contains("&quest_id=12&"), "{r}");
     }
 
     #[test]
@@ -136,7 +184,7 @@ LEn0Sy0vDkotLE0tLlErgtDxmSm2lpZqaTmJ6bYGALOIEXs=", true).unwrap();
 
     #[test]
     fn unknown_commands_are_not_answered() {
-        assert!(reply(&form("command=NetDataStartRequest&request_id=1"), Ipv4Addr::LOCALHOST).is_none());
+        assert!(reply(&form("command=NetDataVerifyRequest&request_id=1"), Ipv4Addr::LOCALHOST).is_none());
         assert!(reply(&form("request_id=1"), Ipv4Addr::LOCALHOST).is_none());
     }
 }

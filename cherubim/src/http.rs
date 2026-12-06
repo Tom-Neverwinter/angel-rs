@@ -127,11 +127,12 @@ fn answer_game(s: &mut TcpStream, req: &[u8], dfi: bool, server_ip: Ipv4Addr) {
         crate::log!("http: no answer for this command yet");
         return;
     };
+    let bytes = crate::netdata::to_bytes(&reply);
     let head = format!(
         "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
-        reply.len()
+        bytes.len()
     );
-    let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(reply.as_bytes()));
+    let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(&bytes));
     crate::log!("http: answered: {reply}");
 }
 

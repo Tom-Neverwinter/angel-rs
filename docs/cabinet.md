@@ -96,7 +96,9 @@ A `key=value&…` form. Every request has `command`, `protocol_version`,
 | `NetDataAttendRequest` | `bookkeep` (the cabinet's play and time counters, one per line) | Start-up |
 | `NetDataDanirankRequest` | `zenkoku_or_tempo` (0 national, 1 store) | Rankings screen |
 | `NetDataNewsRequest` | — | News screen |
-| `NetDataVerifyRequest`, `NetDataStartRequest`, `NetDataEndRequest` | player card fields | Around a game (not answered yet) |
+| `NetDataStartRequest` | the IC card's `card_id`, `access_code`, `character_name` (Shift-JIS), its D.NET mailbox counters and quest/event state | A carded game starts |
+| `NetDataEndRequest` | the same plus the game's results: gold, items, rank (`dani`), equipment, statistics | A carded game ends |
+| `NetDataVerifyRequest` | not seen yet | |
 
 ### Replies (server → game)
 
@@ -116,6 +118,20 @@ the letter `d` (`0d0d0d…`, `1.5d2.0d…`); an empty name is `NODATA`.
 | Attend | `statistics_avg`, `statistics_stddev`: 7 numbers each |
 | News | `news` |
 | Danirank | 20 rows each of `r_rank`, `r_dani`, `r_dani_point`, `r_character_name`, `r_job`, `r_guild_id`, `r_guild_name`, `r_guild_emblem` |
+| Start | `card_id`, `character_name`, `pr`, `my_place_id`, `user_id`, `user_name`, `guild_name`, `guild_id`, `guild_emblem`, `guild_chat`, then the sync block |
+| End | `card_id`, then the sync block |
+
+The sync block is the card's D.NET mailbox and quest state: `db_send_item_id` and
+`db_send_item_sub` (3 items each), `db_item_send_counter`, `db_item_receive_counter`,
+`db_send_gold_amount`, `db_gold_send_counter`, `db_gold_receive_counter`,
+`quest_status`, `quest_counter`, `quest_history_id`, `quest_id`, `quest_parameter`
+(3 items), `quest_deadline`, `quest_prize_item_id`, `quest_prize_item_sub`,
+`event_status`, `event_data`. angel-rs echoes the card's own counters and state
+back, with nothing waiting (no items, no gold). Without an answer the game says it
+cannot reach D.NET and keeps the data on the card until it can.
+
+Values are kept byte for byte: a character name is Shift-JIS, and the reply sends
+the same bytes back.
 
 The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
 (seat-free status between cabinets); not answered yet.
@@ -129,8 +145,7 @@ The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
   with a date; 2 and 3 set the update mode on the test menu's GAME VERSION
   CONFIG page, AUTO or DVD). Unanswered, the game waits about a minute at
   start-up and carries on.
-- Billing (`/game.php`), `upload.cgi` and the player-card NetData commands have
-  no replies yet.
+- Billing (`/game.php`), `upload.cgi` and `NetDataVerifyRequest` have no replies yet.
 
 ## Logs
 
