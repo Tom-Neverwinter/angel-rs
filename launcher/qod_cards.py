@@ -21,6 +21,8 @@ from pathlib import Path
 DECK_MAX = 35
 CARD_TABLE = 0x2CBA00  # project_d.xbe: 8 bytes a card number, item id and kind (bit 0)
 CARD_COUNT = 0x910
+ITEM_TABLE = 0x5CEA78  # 80-byte item records: item id at +0, a pointer to its ITEMID_ name at +12
+ITEM_COUNT = 1542
 
 
 def readable(number, kind):
@@ -52,15 +54,21 @@ def build_catalog(xbe_path):
     """[(number, name)] of every card the game's deck reader accepts."""
     data = Path(xbe_path).read_bytes()
     read = xbe_reader(data)
-    # The item names, ITEMID_<name>, sit in the image in reverse item order.
-    names = [m.group(1).decode() for m in re.finditer(rb"ITEMID_([A-Z0-9_]+)", data)][::-1]
+    names = {}
+    for i in range(ITEM_COUNT):
+        item, _, _, at = struct.unpack("<iIII", read(ITEM_TABLE + i * 80, 16))
+        try:
+            name = read(at, 64).split(b"\0")[0]
+        except ValueError:
+            continue
+        if name.startswith(b"ITEMID_"):
+            names[item] = name[7:].decode("ascii", "replace")
     table = read(CARD_TABLE, (CARD_COUNT + 1) * 8)
     cards = []
     for number in range(1, CARD_COUNT + 1):
         item, kind = struct.unpack_from("<iI", table, number * 8)
         if item >= 0 and readable(number, kind & 1):
-            # shortcut: items past the named ones (58 cards) come from a table not yet read.
-            cards.append((number, names[item] if item < len(names) else f"ITEM_{item}"))
+            cards.append((number, names.get(item, f"ITEM_{item}")))
     if not cards:
         raise ValueError("no cards found: is this project_d.xbe Ver. 1.01c?")
     return cards
@@ -167,19 +175,24 @@ class Cards:
 def self_check():
     import tempfile
 
-    # A tiny XBE: one section at 0x2C0000 holding the card table, and two item names.
+    # A tiny XBE: a section at 0x2C0000 with two names and the card table, one with item records.
     base, vaddr = 0x10000, 0x2C0000
+    names = b"ITEMID_SECOND\0ITEMID_FIRST\0"
     table = bytearray(b"\xff" * ((CARD_COUNT + 1) * 8))
-    struct.pack_into("<iI", table, 2001 * 8, 1, 0)  # card 2001: item 1, kind 0
-    struct.pack_into("<iI", table, 300 * 8, 0, 1)   # card 300: item 0, kind 1
-    struct.pack_into("<iI", table, 300 * 8 + 8, 0, 0)  # card 301, kind 0: the reader would refuse it
-    section = bytes(CARD_TABLE - vaddr) + bytes(table)
-    head = bytearray(0x200)
+    struct.pack_into("<iI", table, 2001 * 8, 1100, 0)    # card 2001: item 1100, kind 0
+    struct.pack_into("<iI", table, 300 * 8, 7, 1)        # card 300: item 7, kind 1
+    struct.pack_into("<iI", table, 300 * 8 + 8, 7, 0)    # card 301, kind 0: the reader would refuse it
+    section = names + bytes(CARD_TABLE - vaddr - len(names)) + bytes(table)
+    records = bytearray(ITEM_COUNT * 80)                 # items are found by id, not by position
+    struct.pack_into("<iIII", records, 0, 1100, 0, 0, vaddr)        # item 1100: SECOND
+    struct.pack_into("<iIII", records, 80, 7, 0, 0, vaddr + 14)     # item 7: FIRST
+    head = bytearray(0x400)
     head[:4] = b"XBEH"
     struct.pack_into("<I", head, 0x104, base)
-    struct.pack_into("<II", head, 0x11C, 1, base + 0x180)
+    struct.pack_into("<II", head, 0x11C, 2, base + 0x180)
     struct.pack_into("<5I", head, 0x180, 0, vaddr, len(section), 0x400, len(section))
-    data = bytes(head).ljust(0x300, b"\0") + b"ITEMID_SECOND\0ITEMID_FIRST\0".ljust(0x100, b"\0") + section
+    struct.pack_into("<5I", head, 0x1B8, 0, ITEM_TABLE, len(records), 0x400 + len(section), len(records))
+    data = bytes(head) + section + bytes(records)
 
     with tempfile.TemporaryDirectory() as tmp:
         xbe = Path(tmp) / "project_d.xbe"
