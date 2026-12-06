@@ -1,0 +1,16 @@
+/target
+
+# Never commit game data, keys, original binaries or anything derived from them.
+*.chd
+*.bin
+*.img
+*.iso
+*.pic
+*.xbe
+*.zip
+*.tar
+*.tar.gz
+*.TAR
+/angel_spec/
+/ghidra/
+*_decompiled.c
