@@ -30,11 +30,14 @@ Game test menu:
 |---|---|
 | INPUT TEST | Live state of every switch: Test, Service, SW1/2, Start, Guard/Slide, Attack, View change, Use; the deck-reader door (DK DOOR), the IC-card inlet, and the four card-dispenser sensors (DS OUTLET, DS STANDBY, DS ERROR, DS EMPTY); analogue stick; touch panel |
 | OUTPUT TEST | LED test, DISPENSER PAYOUT, DISPENSER RESET, IC R/W lock, deck reader door open, coin 1 inhibit |
-| GAME ASSIGNMENTS, CLOSE SETTING | Operator settings |
+| GAME ASSIGNMENTS | Start-up mode (default SATELLITE, satellite ID 1), advertise sound, free play |
+| CLOSE SETTING | Opening hours (default: daily, 24 h) |
 | IC R/W TEST, DECK READER TEST, DECK READER BASIC TEST | Card devices |
+| CAMERA SETTING | Shutter times for the cabinet camera ("Checking Now..." with no camera) |
+| FIRMWARE UPDATE | Shows the firmware version the game carries for a cabinet device and can flash it: leave alone |
 | ANALOG STICK / TOUCH PANEL ADJUSTMENT | Calibration |
-| NETWORK TEST | Network |
-| BOOKKEEPING | Play and payout counters |
+| NETWORK TEST | Checks four servers: nationwide game, in-house game, nationwide upload, in-house upload (ALIVE / DEAD) |
+| BOOKKEEPING | 14 pages: coins and credits, play time, per-mode and per-dungeon totals, characters, billing and total cards paid out |
 | BACKUP DATA CLEAR | Erases settings and bookkeeping: avoid unless you mean it |
 
 ## Card dispenser
@@ -115,6 +118,16 @@ the letter `d` (`0d0d0d…`, `1.5d2.0d…`); an empty name is `NODATA`.
 
 The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
 (seat-free status between cabinets); not answered yet.
+
+## Known issues
+
+- **Dispenser banner**: see *Card dispenser* above.
+- **NETWORK TEST**: with cherubim running, *nationwide game server* reads DEAD;
+  the in-house game server and both upload servers read ALIVE. The game also
+  tries a TCP connection to port 10775 on the server that nothing answers yet,
+  probably the same thing.
+- Billing (`/game.php`), `upload.cgi` and the player-card NetData commands have
+  no replies yet.
 
 ## Logs
 
