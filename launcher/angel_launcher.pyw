@@ -1,0 +1,284 @@
+"""ANGEL launcher: start the angel-rs login server and xemu Chihiro together, and watch both logs.
+
+Double-click to run (Windows), or `python launcher/angel_launcher.pyw`. Standard library only.
+Settings are kept in %APPDATA%/angel-launcher/settings.json (~/.config/angel-launcher elsewhere).
+"""
+import json
+import os
+import queue
+import subprocess
+import sys
+import threading
+import tkinter as tk
+from pathlib import Path
+from tkinter import filedialog, ttk
+
+APP = "ANGEL Launcher"
+CFG_DIR = Path(os.environ.get("APPDATA") or Path.home() / ".config") / "angel-launcher"
+CFG_FILE = CFG_DIR / "settings.json"
+REPO = Path(__file__).resolve().parent.parent
+
+# (key, label, kind, default)
+FIELDS = [
+    ("xemu", "xemu Chihiro (xemu.exe)", "file", ""),
+    ("game", "Game image (decrypted .img/.bin)", "file", ""),
+    ("server_config", "Server config (.angel_cherubim)", "file", ""),
+    ("repo", "angel-rs folder", "dir", str(REPO)),
+    ("server_ip", "Server IP the game should use", "text", "10.0.2.2"),
+]
+
+BG, CARD, FG, DIM, ACCENT = "#14161c", "#1e2129", "#e6e8ee", "#8a90a0", "#e0a526"
+GREEN, RED, GREY = "#3ecf6e", "#e5534b", "#555b68"
+NO_WINDOW = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+
+
+def load_settings():
+    s = {k: d for k, _, _, d in FIELDS}
+    try:
+        s.update(json.loads(CFG_FILE.read_text(encoding="utf-8")))
+    except (OSError, ValueError):
+        pass
+    return s
+
+
+def save_settings(s):
+    CFG_DIR.mkdir(parents=True, exist_ok=True)
+    CFG_FILE.write_text(json.dumps(s, indent=2), encoding="utf-8")
+
+
+def server_cmd(s):
+    return ["cargo", "run", "--release", "-p", "cherubim", "--",
+            "--ip", s["server_ip"], "--config", s["server_config"]]
+
+
+def xemu_cmd(s):
+    return [s["xemu"], "-dvd_path", s["game"]]
+
+
+def missing(s, keys):
+    """Names of settings among `keys` that are empty or point at nothing."""
+    out = []
+    for k, label, kind, _ in FIELDS:
+        if k not in keys:
+            continue
+        v = s.get(k, "").strip()
+        if not v or (kind == "file" and not Path(v).is_file()) or (kind == "dir" and not Path(v).is_dir()):
+            out.append(label)
+    return out
+
+
+class Proc:
+    """A child process whose output lines go to a queue tagged with `name`."""
+
+    def __init__(self, name, q):
+        self.name, self.q, self.p, self.logfile = name, q, None, None
+
+    def running(self):
+        return self.p is not None and self.p.poll() is None
+
+    def start(self, cmd, cwd, env=None, logfile=None):
+        self.logfile = open(logfile, "w", encoding="utf-8", errors="replace") if logfile else None
+        self.q.put((self.name, "> " + subprocess.list2cmdline(cmd) + "\n"))
+        try:
+            self.p = subprocess.Popen(cmd, cwd=cwd, env=env, stdout=subprocess.PIPE, stderr=subprocess.STDOUT,
+                                      stdin=subprocess.DEVNULL, creationflags=NO_WINDOW,
+                                      text=True, encoding="utf-8", errors="replace", bufsize=1)
+        except OSError as e:
+            self.q.put((self.name, f"could not start: {e}\n"))
+            self.p = None
+            return
+        threading.Thread(target=self._pump, args=(self.p,), daemon=True).start()
+
+    def _pump(self, p):
+        for line in p.stdout:
+            self.q.put((self.name, line))
+            if self.logfile:
+                self.logfile.write(line)
+        code = p.wait()
+        self.q.put((self.name, f"[exited with code {code}]\n"))
+        if self.logfile:
+            self.logfile.close()
+
+    def stop(self):
+        if self.running():
+            self.p.terminate()
+
+
+class Launcher(tk.Tk):
+    def __init__(self):
+        super().__init__()
+        self.title(APP)
+        self.configure(bg=BG)
+        self.minsize(760, 560)
+        self.s = load_settings()
+        self.q = queue.Queue()
+        self.server, self.game = Proc("server", self.q), Proc("game", self.q)
+        self._style()
+        self._build()
+        self.protocol("WM_DELETE_WINDOW", self.on_close)
+        self.after(100, self.tick)
+
+    def _style(self):
+        st = ttk.Style(self)
+        st.theme_use("clam")
+        st.configure(".", background=BG, foreground=FG, fieldbackground=CARD, bordercolor=CARD, font=("Segoe UI", 10))
+        st.configure("Card.TFrame", background=CARD)
+        st.configure("Card.TLabel", background=CARD)
+        st.configure("Dim.TLabel", background=CARD, foreground=DIM, font=("Segoe UI", 9))
+        st.configure("Title.TLabel", font=("Segoe UI Semibold", 20))
+        st.configure("Sub.TLabel", foreground=DIM)
+        st.configure("TButton", background=CARD, foreground=FG, padding=(12, 6), borderwidth=0)
+        st.map("TButton", background=[("active", "#2a2e39"), ("disabled", BG)], foreground=[("disabled", GREY)])
+        st.configure("Play.TButton", background=ACCENT, foreground="#111", font=("Segoe UI Semibold", 13), padding=(28, 10))
+        st.map("Play.TButton", background=[("active", "#f0b938"), ("disabled", GREY)])
+        st.configure("TEntry", insertcolor=FG, padding=4)
+        st.configure("TNotebook", background=BG, borderwidth=0)
+        st.configure("TNotebook.Tab", background=CARD, foreground=DIM, padding=(14, 5))
+        st.map("TNotebook.Tab", background=[("selected", "#2a2e39")], foreground=[("selected", FG)])
+
+    def _build(self):
+        head = ttk.Frame(self, padding=(20, 16, 20, 6))
+        head.pack(fill="x")
+        ttk.Label(head, text="Quest of D", style="Title.TLabel").pack(anchor="w")
+        ttk.Label(head, text="angel-rs server + xemu Chihiro", style="Sub.TLabel").pack(anchor="w")
+
+        row = ttk.Frame(self, padding=(20, 8))
+        row.pack(fill="x")
+        self.dots = {}
+        for name, title in (("server", "Login server"), ("game", "Emulator")):
+            card = ttk.Frame(row, style="Card.TFrame", padding=12)
+            card.pack(side="left", fill="x", expand=True, padx=(0, 10))
+            dot = tk.Canvas(card, width=14, height=14, bg=CARD, highlightthickness=0)
+            dot.create_oval(2, 2, 12, 12, fill=GREY, outline="", tags="d")
+            dot.pack(side="left", padx=(0, 8))
+            ttk.Label(card, text=title, style="Card.TLabel", font=("Segoe UI Semibold", 11)).pack(side="left")
+            lbl = ttk.Label(card, text="stopped", style="Dim.TLabel")
+            lbl.pack(side="left", padx=8)
+            ttk.Button(card, text="Stop", command=getattr(self, f"stop_{name}")).pack(side="right")
+            ttk.Button(card, text="Start", command=getattr(self, f"start_{name}")).pack(side="right", padx=4)
+            self.dots[name] = (dot, lbl)
+        self.play = ttk.Button(row, text="▶  PLAY", style="Play.TButton", command=self.play_all)
+        self.play.pack(side="right")
+
+        self.msg = ttk.Label(self, text="", foreground=ACCENT, padding=(20, 0))
+        self.msg.pack(fill="x")
+
+        tabs = ttk.Notebook(self)
+        tabs.pack(fill="both", expand=True, padx=20, pady=(6, 16))
+        self.logs = {}
+        for name, title in (("server", "Server log"), ("game", "Emulator log")):
+            t = tk.Text(tabs, bg="#0d0f13", fg="#c9ccd6", insertbackground=FG, relief="flat",
+                        font=("Consolas", 9), wrap="none", padx=8, pady=6)
+            t.configure(state="disabled")
+            tabs.add(t, text=title)
+            self.logs[name] = t
+        tabs.add(self._settings_tab(tabs), text="Settings")
+        if missing(self.s, [k for k, *_ in FIELDS]):
+            tabs.select(2)
+            self.say("Fill in the settings to get started.")
+
+    def _settings_tab(self, parent):
+        f = ttk.Frame(parent, style="Card.TFrame", padding=16)
+        self.vars = {}
+        for i, (k, label, kind, _) in enumerate(FIELDS):
+            ttk.Label(f, text=label, style="Card.TLabel").grid(row=i, column=0, sticky="w", pady=5, padx=(0, 12))
+            v = tk.StringVar(value=self.s.get(k, ""))
+            v.trace_add("write", lambda *_: self.save())
+            self.vars[k] = v
+            ttk.Entry(f, textvariable=v).grid(row=i, column=1, sticky="ew", pady=5)
+            if kind != "text":
+                ttk.Button(f, text="Browse…", command=lambda k=k, kind=kind: self.browse(k, kind)).grid(row=i, column=2, padx=(8, 0))
+        f.columnconfigure(1, weight=1)
+        ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
+                  text="10.0.2.2 is your PC as seen from xemu's NAT network. Settings save as you type.\n"
+                       "The server is built and run with cargo, so the first start takes a minute.").grid(
+            row=len(FIELDS), column=0, columnspan=3, sticky="w", pady=(14, 0))
+        return f
+
+    # --- actions ---
+
+    def say(self, text):
+        self.msg.configure(text=text)
+
+    def browse(self, key, kind):
+        cur = self.vars[key].get()
+        start = str(Path(cur).parent if kind == "file" and cur else cur or Path.home())
+        p = (filedialog.askopenfilename(initialdir=start) if kind == "file" else filedialog.askdirectory(initialdir=start))
+        if p:
+            self.vars[key].set(str(Path(p)))
+
+    def save(self):
+        self.s = {k: v.get() for k, v in self.vars.items()}
+        save_settings(self.s)
+
+    def check(self, keys):
+        bad = missing(self.s, keys)
+        if bad:
+            self.say("Check settings: " + ", ".join(bad))
+        return not bad
+
+    def start_server(self):
+        if self.server.running() or not self.check(["repo", "server_config", "server_ip"]):
+            return
+        self.server.start(server_cmd(self.s), cwd=self.s["repo"])
+        self.say("")
+
+    def start_game(self):
+        if self.game.running() or not self.check(["xemu", "game"]):
+            return
+        exe = Path(self.s["xemu"])
+        env = dict(os.environ, XEMU_CHIHIRO_LOG="all")
+        self.game.start(xemu_cmd(self.s), cwd=exe.parent, env=env, logfile=exe.parent / "launcher_last_run.log")
+        self.say("")
+
+    def stop_server(self):
+        self.server.stop()
+
+    def stop_game(self):
+        self.game.stop()
+
+    def play_all(self):
+        self.start_server()
+        self.start_game()
+
+    def on_close(self):
+        self.server.stop()
+        self.game.stop()
+        self.destroy()
+
+    def tick(self):
+        try:
+            while True:
+                name, line = self.q.get_nowait()
+                t = self.logs[name]
+                at_end = t.yview()[1] > 0.99
+                t.configure(state="normal")
+                t.insert("end", line)
+                if int(t.index("end-1c").split(".")[0]) > 5000:
+                    t.delete("1.0", "1000.0")
+                t.configure(state="disabled")
+                if at_end:
+                    t.see("end")
+        except queue.Empty:
+            pass
+        for name, proc in (("server", self.server), ("game", self.game)):
+            dot, lbl = self.dots[name]
+            up = proc.running()
+            dot.itemconfigure("d", fill=GREEN if up else (RED if proc.p else GREY))
+            lbl.configure(text="running" if up else ("exited" if proc.p else "stopped"))
+        self.after(100, self.tick)
+
+
+def self_check():
+    s = {k: d for k, _, _, d in FIELDS}
+    assert server_cmd(s)[-4:] == ["--ip", "10.0.2.2", "--config", ""]
+    assert "xemu Chihiro (xemu.exe)" in missing(s, ["xemu"])
+    assert missing(s, ["server_ip"]) == []
+    print("ok")
+
+
+if __name__ == "__main__":
+    if "--self-check" in sys.argv:
+        self_check()
+    else:
+        Launcher().mainloop()

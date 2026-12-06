@@ -16,12 +16,15 @@ cargo run --release -p cherubim -- --ip <this machine's LAN IP> --config .angel_
 
 It listens on UDP 30010. Point the cabinet's `cherubim.questofd.net` lookup at this machine.
 
+Or use the launcher: double-click `launcher/angel_launcher.pyw` (Python 3, nothing to install). Point it at xemu Chihiro, your decrypted game image and your config once, then press **Play** to start the server and the emulator together and watch both logs.
+
 ## Layout
 
 | Path | What |
 |---|---|
 | `angel-proto/` | Shared wire pieces: the packet header and token, ANGEL's Blowfish "cript", and the `.angel_*` config reader |
 | `cherubim/` | The login / bootstrap server |
+| `launcher/` | One-window launcher for the server + xemu Chihiro |
 | `docs/protocol.md` | Everything known about the protocol so far |
 | `tools/` | Python helpers for working with your own dump (see below) |
 
