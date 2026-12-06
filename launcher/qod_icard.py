@@ -9,7 +9,8 @@ Layout (card byte offsets; observed behaviour, nothing of the game is shipped he
                                  0x7c over 0x7e..0x383 (includes the marker: set it first)
   The game restores a region from its copy when the CRC fails, so both are always written.
 
-Level and EXP are not kept on the card: they last one game.
+Level and EXP are not kept on the card: they last one game. Rank points are recounted from the
+card's dungeon records after every game, and the rank then moves at most one step toward them.
 """
 import shutil
 import struct
@@ -25,12 +26,27 @@ KEY_VAS = (0x521E44, 0x521E4C, 0x521E54)  # project_d.xbe Ver. 1.01c
 MAX_USES = 100
 NAME_BYTES = 15  # 7 full-width characters
 
-# name: (offset, struct format, low, high)
+# name: (offset, struct format, low, high); the ranges are what the game's own screens offer
 FIELDS = {
     "plays_used": (0x70, "<H", 0, MAX_USES - 1),
     "gold": (0xBC, "<I", 0, 99_999_999),
-    "dani": (0x324, "<b", 0, 127),
-    "dani_point": (0x320, "<I", 0, 99_999_999),
+    "dani": (0x324, "<b", 0, 19),
+    "dani_point": (0x320, "<I", 0, 32767),
+    "sex": (0xAE, "<B", 0, 1),
+    "job": (0xAF, "<B", 0, 2),  # 3 is a thief class the game never finished: its screen keeps it disabled
+    "height": (0xB2, "<B", 0, 2),
+    "build": (0xB3, "<B", 0, 2),
+    "skin": (0xB0, "<B", 0, 2),
+    "hairstyle": (0xB4, "<B", 0, 2),
+    "hair_colour": (0xB1, "<B", 0, 2),
+}
+_STYLE = ["1", "2", "3"]
+# Names for each value of a field with a fixed list (as the game's screens show them).
+CHOICES = {
+    "dani": [f"{n}級" for n in "十九八七六五四三二一"] + ["初段"] + [f"{n}段" for n in "二三四五六七八九十"],
+    "sex": ["男性 male", "女性 female"],
+    "job": ["戦士 Fighter", "僧侶 Priest", "魔法使い Wizard"],
+    "height": _STYLE, "build": _STYLE, "skin": _STYLE, "hairstyle": _STYLE, "hair_colour": _STYLE,
 }
 
 # --- DES (FIPS 46-3), enough for the card's 0x358 bytes -------------------------------------
@@ -207,10 +223,12 @@ def self_check():
         path.write_bytes(enc)
         c = Card(path, keys)
         assert c.name == "ああ" and c.get("gold") == 0
+        assert all(len(CHOICES[k]) == FIELDS[k][3] + 1 for k in CHOICES), "a name for every value"
+        assert CHOICES["dani"][0] == "十級" and CHOICES["dani"][10] == "初段" and CHOICES["dani"][19] == "十段"
         c.set("gold", 1234)
         c.set("plays_used", 0)
         c.name = "てすと"
-        for bad in (("plays_used", 100), ("gold", -1)):
+        for bad in (("plays_used", 100), ("gold", -1), ("job", 3), ("dani", 20), ("skin", 3)):
             try:
                 c.set(*bad)
                 raise AssertionError(bad)

@@ -260,13 +260,21 @@ class Launcher(tk.Tk):
         form = ttk.Frame(f, style="Card.TFrame")
         form.pack(fill="x", pady=(14, 0))
         self.icard_vars = {}
-        for i, (key, label) in enumerate((("name", "Character name (up to 7 full-width)"),
-                                          ("uses_left", f"Uses left (1..{qod_icard.MAX_USES})"),
-                                          ("gold", "Gold"), ("dani", "Rank (段位; 0 = 十級, 10th kyu)"),
-                                          ("dani_point", "Rank points"))):
-            ttk.Label(form, text=label, style="Card.TLabel").grid(row=i, column=0, sticky="w", pady=4, padx=(0, 12))
+        rows = (("name", "Character name (up to 7 full-width)"), ("uses_left", f"Uses left (1..{qod_icard.MAX_USES})"),
+                ("gold", "Gold"), ("dani", "Rank 段位"), ("dani_point", "Rank points (recounted after each game)"),
+                ("sex", "Gender 性別"), ("job", "Class 職業 (items are kept as they are)"),
+                ("height", "Body 体: height"), ("build", "Body 体: build"), ("skin", "Body 体: skin colour"),
+                ("hairstyle", "Head 頭: hairstyle"), ("hair_colour", "Head 頭: hair colour"))
+        for i, (key, label) in enumerate(rows):
+            ttk.Label(form, text=label, style="Card.TLabel").grid(row=i % 6, column=i // 6 * 2, sticky="w",
+                                                                  pady=4, padx=(0 if i < 6 else 24, 12))
             v = tk.StringVar()
-            ttk.Entry(form, textvariable=v, width=24).grid(row=i, column=1, sticky="w", pady=4)
+            if key in qod_icard.CHOICES:
+                w = ttk.Combobox(form, textvariable=v, state="readonly", width=16,
+                                 values=[f"{n} {t}" for n, t in enumerate(qod_icard.CHOICES[key])])
+            else:
+                w = ttk.Entry(form, textvariable=v, width=18)
+            w.grid(row=i % 6, column=i // 6 * 2 + 1, sticky="w", pady=4)
             self.icard_vars[key] = v
         ttk.Button(f, text="Save card", command=self.icard_save).pack(anchor="w", pady=(12, 0))
         ttk.Label(f, style="Dim.TLabel", wraplength=640, justify="left",
@@ -296,10 +304,13 @@ class Launcher(tk.Tk):
             self.say(str(e))
             return
         self.icard = c
-        values = dict(name=c.name, uses_left=qod_icard.MAX_USES - c.get("plays_used"), gold=c.get("gold"),
-                      dani=c.get("dani"), dani_point=c.get("dani_point"))
-        for k, v in values.items():
-            self.icard_vars[k].set(str(v))
+        self.icard_vars["name"].set(c.name)
+        self.icard_vars["uses_left"].set(str(qod_icard.MAX_USES - c.get("plays_used")))
+        for k in qod_icard.FIELDS:
+            if k in self.icard_vars:
+                v = c.get(k)
+                names = qod_icard.CHOICES.get(k)
+                self.icard_vars[k].set(f"{v} {names[v]}" if names and 0 <= v < len(names) else str(v))
         self.say(f"Opened {c.path.name}.")
 
     def icard_save(self):
@@ -311,8 +322,9 @@ class Launcher(tk.Tk):
             v = {k: var.get().strip() for k, var in self.icard_vars.items()}
             c.name = v["name"]
             c.set("plays_used", qod_icard.MAX_USES - int(v["uses_left"]))
-            for k in ("gold", "dani", "dani_point"):
-                c.set(k, int(v[k]))
+            for k in qod_icard.FIELDS:
+                if k in v:
+                    c.set(k, int(v[k].split()[0]))  # a choice reads "<value> <name>"
             backup = c.save()
         except (ValueError, OSError) as e:
             self.say(f"Not saved: {e}")
