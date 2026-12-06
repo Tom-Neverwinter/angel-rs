@@ -7,6 +7,7 @@
 //! reply 5 times on a backing-off timer and then forgets the client.
 
 pub mod dns;
+pub mod http;
 
 use angel_proto::config::Config;
 use angel_proto::cript;
@@ -440,8 +441,15 @@ fn on_datagram(
     from: SocketAddr,
     sessions: &[Session],
 ) -> Option<Session> {
-    let (packet, _version) = unseal(datagram)?;
-    let h = Header::parse(packet)?;
+    let Some(h) = unseal(datagram).and_then(|(p, _)| Header::parse(p).map(|h| (p, h))) else {
+        eprintln!(
+            "cherubim: not an ANGEL packet from {from}, {} bytes: {}",
+            datagram.len(),
+            datagram.iter().map(|b| format!("{b:02x}")).collect::<String>()
+        );
+        return None;
+    };
+    let (packet, h) = h;
     if h.flags() & FLAG_RUDP != 0 {
         eprintln!(
             "cherubim: wrong reliable packet from {from}, cmd={:#x}",

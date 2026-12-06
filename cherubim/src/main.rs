@@ -58,6 +58,13 @@ fn main() -> ExitCode {
             "cherubim: no DNS on UDP 53 ({e}); the cabinet cannot find this server by name"
         ),
     }
+    match std::net::TcpListener::bind((Ipv4Addr::UNSPECIFIED, 80)) {
+        Ok(l) => {
+            eprintln!("cherubim: logging HTTP requests on TCP 80");
+            std::thread::spawn(move || cherubim::http::serve(l));
+        }
+        Err(e) => eprintln!("cherubim: no HTTP logger on TCP 80 ({e})"),
+    }
     let result = UdpSocket::bind((Ipv4Addr::UNSPECIFIED, port))
         .and_then(|s| serve(s, &settings, ip, client_port));
     if let Err(e) = result {
