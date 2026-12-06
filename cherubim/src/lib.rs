@@ -9,6 +9,7 @@
 pub mod dns;
 pub mod http;
 pub mod logging;
+pub mod netdata;
 
 use angel_proto::config::Config;
 use angel_proto::cript;

@@ -113,6 +113,28 @@ fn read_request(s: &mut TcpStream) -> Vec<u8> {
     req
 }
 
+/// The game's own server requests: decoded, logged and, when known, answered.
+fn answer_game(s: &mut TcpStream, req: &[u8], dfi: bool, server_ip: Ipv4Addr) {
+    let body = req.windows(4).position(|w| w == b"\r\n\r\n").map_or(&req[..0], |e| &req[e + 4..]);
+    let Some(fields) = crate::netdata::parse_body(body, dfi) else {
+        crate::log!("http: game request body did not unpack");
+        return;
+    };
+    let mut shown: Vec<_> = fields.iter().map(|(k, v)| format!("{k}={v}")).collect();
+    shown.sort();
+    crate::log!("http: game request: {}", shown.join(" "));
+    let Some(reply) = crate::netdata::reply(&fields, server_ip) else {
+        crate::log!("http: no answer for this command yet");
+        return;
+    };
+    let head = format!(
+        "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+        reply.len()
+    );
+    let _ = s.write_all(head.as_bytes()).and_then(|_| s.write_all(reply.as_bytes()));
+    crate::log!("http: answered: {reply}");
+}
+
 pub fn serve(listener: TcpListener, server_ip: Ipv4Addr) {
     for conn in listener.incoming() {
         let Ok(mut s) = conn else { continue };
@@ -120,12 +142,16 @@ pub fn serve(listener: TcpListener, server_ip: Ipv4Addr) {
         let _ = s.set_read_timeout(Some(Duration::from_secs(2)));
         let req = read_request(&mut s);
         crate::log!("http: {peer} asked: {}", describe(&req));
+        let dfi = String::from_utf8_lossy(&req).to_ascii_lowercase().contains("pragma: dfi");
+        if req.starts_with(b"POST / ") {
+            answer_game(&mut s, &req, dfi, server_ip);
+            continue;
+        }
         if !req.starts_with(b"POST /sys/servlet/PowerOn") {
-            // shortcut: other requests get no answer yet; reply once their shape is known.
+            // shortcut: other requests (upload.cgi, billing) get no answer yet; reply once their shape is known.
             continue;
         }
         let reply = power_on_reply(server_ip, SystemTime::now());
-        let dfi = String::from_utf8_lossy(&req).to_ascii_lowercase().contains("pragma: dfi");
         let body = if dfi { base64(&zlib_stored(reply.as_bytes())) } else { reply.clone() };
         let head = format!(
             "HTTP/1.0 200 OK\r\nContent-Type: text/plain\r\n{}Content-Length: {}\r\nConnection: close\r\n\r\n",
