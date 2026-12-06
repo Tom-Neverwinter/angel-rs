@@ -98,7 +98,7 @@ A `key=value&…` form. Every request has `command`, `protocol_version`,
 | `NetDataNewsRequest` | — | News screen |
 | `NetDataStartRequest` | the IC card's `card_id`, `access_code`, `character_name` (Shift-JIS), its D.NET mailbox counters and quest/event state | A carded game starts |
 | `NetDataEndRequest` | the same plus the game's results: gold, items, rank (`dani`), equipment, statistics | A carded game ends |
-| `NetDataVerifyRequest` | not seen yet | |
+| `NetDataVerifyRequest` | the card's `card_id`, `access_code` and mailbox receive counters | A card is checked before a game |
 
 ### Replies (server → game)
 
@@ -120,6 +120,7 @@ the letter `d` (`0d0d0d…`, `1.5d2.0d…`); an empty name is `NODATA`.
 | Danirank | 20 rows each of `r_rank`, `r_dani`, `r_dani_point`, `r_character_name`, `r_job`, `r_guild_id`, `r_guild_name`, `r_guild_emblem` |
 | Start | `card_id`, `character_name`, `pr`, `my_place_id`, `user_id`, `user_name`, `guild_name`, `guild_id`, `guild_emblem`, `guild_chat`, then the sync block |
 | End | `card_id`, then the sync block |
+| Verify | `card_id` |
 
 The sync block is the card's D.NET mailbox and quest state: `db_send_item_id` and
 `db_send_item_sub` (3 items each), `db_item_send_counter`, `db_item_receive_counter`,
@@ -145,7 +146,7 @@ The game also posts `command=VACANT_ST_END&…` to `/cgi-bin/upload.cgi`
   with a date; 2 and 3 set the update mode on the test menu's GAME VERSION
   CONFIG page, AUTO or DVD). Unanswered, the game waits about a minute at
   start-up and carries on.
-- Billing (`/game.php`), `upload.cgi` and `NetDataVerifyRequest` have no replies yet.
+- Billing (`/game.php`) and `upload.cgi` have no replies yet.
 
 ## Logs
 

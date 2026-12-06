@@ -120,7 +120,8 @@ pub fn reply(req: &HashMap<String, String>, cherubim: Ipv4Addr) -> Option<String
             sync_echo(req)
         ),
         "NetDataEnd" => format!("&card_id={}{}", req.get("card_id").map_or("0", |v| v.as_str()), sync_echo(req)),
-        // shortcut: NetDataVerifyRequest not answered yet; add when the game sends one.
+        // A card checked before a game: its id back, as the server knows it.
+        "NetDataVerify" => format!("&card_id={}", req.get("card_id").map_or("0", |v| v.as_str())),
         _ => return None,
     };
     Some(format!("command={name}Response&request_id={id}&status=0&init_count=1&flag=0{extra}"))
@@ -169,6 +170,12 @@ LEn0Sy0vDkotLE0tLlErgtDxmSm2lpZqaTmJ6bYGALOIEXs=", true).unwrap();
     }
 
     #[test]
+    fn verify_returns_the_card_id() {
+        let r = reply(&form("command=NetDataVerifyRequest&request_id=8&card_id=0"), Ipv4Addr::LOCALHOST).unwrap();
+        assert_eq!(r, "command=NetDataVerifyResponse&request_id=8&status=0&init_count=1&flag=0&card_id=0");
+    }
+
+    #[test]
     fn answers_init_with_the_server_ip() {
         let r = reply(&form("command=NetDataInitRequest&request_id=42"), Ipv4Addr::new(192, 168, 20, 8)).unwrap();
         assert!(r.starts_with("command=NetDataInitResponse&request_id=42&status=0&"), "{r}");
@@ -184,7 +191,7 @@ LEn0Sy0vDkotLE0tLlErgtDxmSm2lpZqaTmJ6bYGALOIEXs=", true).unwrap();
 
     #[test]
     fn unknown_commands_are_not_answered() {
-        assert!(reply(&form("command=NetDataVerifyRequest&request_id=1"), Ipv4Addr::LOCALHOST).is_none());
+        assert!(reply(&form("command=NetDataFooRequest&request_id=1"), Ipv4Addr::LOCALHOST).is_none());
         assert!(reply(&form("request_id=1"), Ipv4Addr::LOCALHOST).is_none());
     }
 }
