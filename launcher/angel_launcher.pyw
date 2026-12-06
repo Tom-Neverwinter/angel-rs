@@ -106,6 +106,7 @@ class Proc:
             self.q.put((self.name, line))
             if self.logfile:
                 self.logfile.write(line)
+                self.logfile.flush()
         code = p.wait()
         self.q.put((self.name, f"[exited with code {code}]\n"))
         if self.logfile:
@@ -428,7 +429,8 @@ class Launcher(tk.Tk):
     def start_server(self):
         if self.server.running() or not self.check(["repo", "server_config", "server_ip"]):
             return
-        self.server.start(server_cmd(self.s), cwd=self.s["repo"])
+        CFG_DIR.mkdir(parents=True, exist_ok=True)
+        self.server.start(server_cmd(self.s), cwd=self.s["repo"], logfile=CFG_DIR / "server.log")
         self.say("")
 
     def start_game(self):
